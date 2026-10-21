@@ -547,7 +547,8 @@ const onSurfaceClick = (): void => {
 };
 
 const cardFromPointerEvent = (event: MouseEvent): PendingPress | null => {
-  if (!(event.target instanceof HTMLElement)) {
+  // Element, not HTMLElement: a press can land on the chip's SVG icon.
+  if (!(event.target instanceof Element)) {
     return null;
   }
   const card = event.target.closest<HTMLElement>("[data-card-index]");

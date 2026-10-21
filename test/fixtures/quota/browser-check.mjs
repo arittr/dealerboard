@@ -217,6 +217,18 @@ try {
     assert(
       (await page.evaluate(() => globalThis.quotaPreview.preview.calls)).some((call) => call.command === "viewSession"),
     );
+    // The chip's harness icon is an SVG, not an HTML element; a press on it is still a press on its card.
+    await page.evaluate(() => {
+      globalThis.quotaPreview.preview.calls.length = 0;
+    });
+    await page.locator("#board .card").nth(1).locator(".chip-icon").click();
+    assert(
+      (await page.evaluate(() => globalThis.quotaPreview.preview.calls)).some((call) => call.command === "viewSession"),
+      "a tap on the chip icon opens its session",
+    );
+    await page.locator("#board .card").nth(2).locator(".chip-icon").click({ button: "right" });
+    assert.equal(await page.locator(".action-sheet").count(), 1, "a long press on the chip icon opens the sheet");
+    await page.keyboard.press("Escape");
     await page.locator("#board .card").first().click({ button: "right" });
     assert.equal(await page.locator(".action-sheet").count(), 1);
     await page.keyboard.press("Escape");
@@ -243,6 +255,7 @@ try {
         "ten-window detail scroll and focus retained on update",
         "removed account dismisses to rail without reopening",
         "board tap restored",
+        "chip icon tap and sheet",
         "session sheet restored",
         "board swipe restored",
       ],
