@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { QUOTA_PROVIDER_ICONS } from "../app/src/provider-marks";
 import { type QuotaAccountMeterModel, type QuotaPanelModel, reduceQuotaRead } from "../app/src/quota";
 import { QUOTA_DENSITY, QUOTA_DENSITY_PRESETS } from "../app/src/quota-density";
 import { quotaRenderModel, type RailModel, railRenderSignature, renderRail } from "../app/src/rail";
@@ -230,7 +231,7 @@ test("renders one Claude header, two bars, one active marker, and per-account di
     expect(headers).toHaveLength(1);
     expect(headers[0]?.dataset["state"]).toBe("ok");
     expect(nodes.filter((node) => node.textContent === "Claude")).toHaveLength(1);
-    expect(nodes.filter((node) => node.textContent === "C")).toHaveLength(1);
+    expect(nodes.filter((node) => node.attributes["class"] === "chip-icon")).toHaveLength(1);
     expect(accountNodes.map((node) => node.dataset["state"])).toEqual(["ok", "unavailable"]);
     expect(nodes.filter((node) => hasClass(node, "quota-bar"))).toHaveLength(2);
     expect(nodes.filter((node) => hasClass(node, "quota-bar-fill")).map((node) => node.style["width"])).toEqual([
@@ -466,9 +467,11 @@ describe("inline quota account rows", () => {
       expect(
         headings.map((node) => descendants(node).find((child) => hasClass(child, "quota-account-count"))?.textContent),
       ).toEqual(["2 accounts", "2 accounts"]);
-      expect(
-        headings.map((node) => descendants(node).find((child) => hasClass(child, "quota-chip"))?.textContent),
-      ).toEqual(["C", "X"]);
+      const chips = headings.map((node) => descendants(node).find((child) => hasClass(child, "quota-chip")));
+      expect(chips.map((chip) => chip?.textContent)).toEqual([null, null]);
+      expect(chips.map((chip) => chip?.children[0]?.children.map((path) => path.attributes["d"]))).toEqual(
+        [QUOTA_PROVIDER_ICONS.claude, QUOTA_PROVIDER_ICONS.codex].map((icon) => icon?.paths.slice()),
+      );
       expect(rows).toHaveLength(4);
       expect(
         rows.map((node) => ({

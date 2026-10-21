@@ -16,6 +16,7 @@ import {
   preciseElapsedSince,
   renderBoard,
 } from "../app/src/cards";
+import { PROVIDER_ICONS } from "../app/src/provider-marks";
 import type { ProjectedSession } from "../src/protocol";
 import { descendants, FakeElement, hasClass, withFakeDocument } from "./support/fake-dom";
 
@@ -541,6 +542,33 @@ describe("head origin and lineage pills", () => {
       renderBoard(root as unknown as HTMLElement, { cards: [placed({ subagent: true })] }, false);
       expect(headClasses(root)).toEqual(["chip", "sub-pill", "card-title"]);
       expect(descendants(root).find((node) => hasClass(node, "sub-pill"))?.textContent).toBe("sub");
+    });
+  });
+
+  test("the chip draws the harness icon in place of its letter, under the unread dot", () => {
+    withFakeDocument((root) => {
+      renderBoard(
+        root as unknown as HTMLElement,
+        { cards: [placed({}, { provider: "codex", unreadSince: "2026-08-25T00:00:00.000Z" })] },
+        false,
+      );
+      const chip = descendants(root).find((node) => hasClass(node, "chip"));
+      expect(chip?.dataset["provider"]).toBe("codex");
+      expect(chip?.textContent).toBeNull();
+      expect(chip?.children.map((node) => node.attributes["class"] ?? node.className)).toEqual([
+        "chip-icon",
+        "unread-dot",
+      ]);
+      expect(chip?.children[0]?.attributes["viewBox"]).toBe(PROVIDER_ICONS.codex?.viewBox);
+    });
+  });
+
+  test("Evener's chip keeps its letter — it has no usable mark", () => {
+    withFakeDocument((root) => {
+      renderBoard(root as unknown as HTMLElement, { cards: [placed({}, { provider: "evener" })] }, false);
+      const chip = descendants(root).find((node) => hasClass(node, "chip"));
+      expect(chip?.textContent).toBe("E");
+      expect(chip?.children).toEqual([]);
     });
   });
 

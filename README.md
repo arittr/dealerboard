@@ -365,4 +365,7 @@ instructions.
 
 ## License
 
-Dealerboard is available under the [MIT License](LICENSE).
+Dealerboard is available under the [MIT License](LICENSE). The provider chips
+draw third-party brand marks that the MIT License does not cover; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for their sources and
+licenses.

@@ -8,6 +8,7 @@
  */
 
 import type { QuotaProviderKey } from "../../src/quota-snapshot";
+import { drawChipMark, QUOTA_PROVIDER_ICONS } from "./provider-marks";
 import {
   bindingWindow,
   formatBindingTag,
@@ -193,7 +194,7 @@ const quotaProviderIdentity = (provider: QuotaProviderKey): HTMLElement[] => {
   const chip = document.createElement("span");
   chip.className = "quota-chip";
   chip.dataset["provider"] = provider;
-  chip.textContent = PROVIDER_CHIP_LETTERS[provider];
+  drawChipMark(chip, QUOTA_PROVIDER_ICONS[provider] ?? null, PROVIDER_CHIP_LETTERS[provider]);
   const name = document.createElement("span");
   name.textContent = PROVIDER_LABELS[provider];
   return [chip, name];

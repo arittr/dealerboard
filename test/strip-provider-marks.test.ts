@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { modelLabel, PROVIDER_LETTERS } from "../app/src/provider-marks";
+import {
+  drawChipMark,
+  modelLabel,
+  PROVIDER_ICONS,
+  PROVIDER_LETTERS,
+  type ProviderIcon,
+  QUOTA_PROVIDER_ICONS,
+} from "../app/src/provider-marks";
+import { PROVIDER_KEYS } from "../src/protocol";
+import { QUOTA_PROVIDER_KEYS } from "../src/quota-snapshot";
+import { FakeElement, withFakeDocument } from "./support/fake-dom";
 
 describe("modelLabel", () => {
   test("strips one known vendor prefix", () => {
@@ -43,6 +53,70 @@ describe("PROVIDER_LETTERS", () => {
       grok: "G",
       qwen: "Q",
       evener: "E",
+    });
+  });
+});
+
+describe("PROVIDER_ICONS", () => {
+  test("gives every harness but Evener its brand mark", () => {
+    expect(Object.keys(PROVIDER_ICONS).sort()).toEqual(PROVIDER_KEYS.filter((key) => key !== "evener").sort());
+  });
+
+  test("the GLM quota chip wears ZCode's Z.ai mark, and shared harnesses share one mark", () => {
+    expect(Object.keys(QUOTA_PROVIDER_ICONS).sort()).toEqual([...QUOTA_PROVIDER_KEYS].sort());
+    expect(QUOTA_PROVIDER_ICONS.claude).toBe(PROVIDER_ICONS.claude);
+    expect(QUOTA_PROVIDER_ICONS.codex).toBe(PROVIDER_ICONS.codex);
+    expect(QUOTA_PROVIDER_ICONS.kimi).toBe(PROVIDER_ICONS.kimi);
+    expect(QUOTA_PROVIDER_ICONS.zai).toBe(PROVIDER_ICONS.zcode);
+    expect(QUOTA_PROVIDER_ICONS.qwen).toBe(PROVIDER_ICONS.qwen);
+  });
+
+  test("every mark is square, colorless path data the chip can tint", () => {
+    const icons: ProviderIcon[] = [...Object.values(PROVIDER_ICONS), ...Object.values(QUOTA_PROVIDER_ICONS)];
+    for (const icon of icons) {
+      expect(Object.keys(icon).sort()).toEqual(["fillRule", "paths", "viewBox"]);
+      const box = icon.viewBox.split(" ").map(Number);
+      expect(box).toHaveLength(4);
+      expect(box.every(Number.isFinite)).toBe(true);
+      expect(box[2]).toBeGreaterThan(0);
+      expect(box[2]).toBe(box[3] as number);
+      expect(icon.paths.length).toBeGreaterThan(0);
+      for (const d of icon.paths) expect(d).toMatch(/^M[\d.\s,-]/u);
+    }
+  });
+});
+
+describe("drawChipMark", () => {
+  const icon: ProviderIcon = { viewBox: "0 0 24 24", fillRule: "evenodd", paths: ["M1 1h2v2z", "M4 4h2v2z"] };
+
+  test("draws an icon as a decorative inline SVG in the chip's text color, with no letter", () => {
+    withFakeDocument(() => {
+      const chip = new FakeElement("span");
+      drawChipMark(chip as unknown as HTMLElement, icon, "C");
+      expect(chip.textContent).toBeNull();
+      expect(chip.children).toHaveLength(1);
+      const svg = chip.children[0] as FakeElement;
+      expect(svg.tagName).toBe("svg");
+      expect(svg.attributes).toEqual({
+        class: "chip-icon",
+        viewBox: "0 0 24 24",
+        fill: "currentColor",
+        "fill-rule": "evenodd",
+        "aria-hidden": "true",
+      });
+      expect(svg.children.map((path) => [path.tagName, path.attributes["d"]])).toEqual([
+        ["path", "M1 1h2v2z"],
+        ["path", "M4 4h2v2z"],
+      ]);
+    });
+  });
+
+  test("falls back to the letter when the harness has no mark", () => {
+    withFakeDocument(() => {
+      const chip = new FakeElement("span");
+      drawChipMark(chip as unknown as HTMLElement, null, "E");
+      expect(chip.textContent).toBe("E");
+      expect(chip.children).toHaveLength(0);
     });
   });
 });

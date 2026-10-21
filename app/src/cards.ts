@@ -9,7 +9,7 @@
 import type { SessionStatus } from "../../src/protocol";
 import type { BoardPage, BoardSession, PlacedCard, SpineSegment } from "./board";
 import { breathAnimationDelay, elapsedLabel, preciseElapsedLabel } from "./liveness";
-import { modelLabel, PROVIDER_LETTERS } from "./provider-marks";
+import { drawChipMark, modelLabel, PROVIDER_ICONS, PROVIDER_LETTERS, type ProviderIcon } from "./provider-marks";
 
 /** Parse an ISO stamp and format its age, or null when absent/unparseable —
  *  an old daemon simply shows no number. One parse shared by the coarse and
@@ -51,6 +51,8 @@ export const CARD_MODEL_LABEL_MAX_CODE_POINTS = 24;
 export type CardViewModel = {
   provider: BoardSession["provider"];
   letter: string;
+  /** The harness mark drawn in place of the letter; null where the harness has none. */
+  icon: ProviderIcon | null;
   unread: boolean;
   title: string;
   /** True when the label is not the session's own title (project or provider+id fallback) — rendered italic. */
@@ -112,6 +114,7 @@ export const cardViewModel = (card: PlacedCard, nowMs: number): CardViewModel =>
   return {
     provider: session.provider,
     letter: PROVIDER_LETTERS[session.provider],
+    icon: PROVIDER_ICONS[session.provider] ?? null,
     unread: cardShowsUnread(card),
     title: card.label,
     fallbackTitle: !(session.title !== null && session.title.length > 0),
@@ -179,8 +182,11 @@ const cardElement = (card: PlacedCard, index: number, nowMs: number): HTMLElemen
   // The containment ring: a spawner-dispatched chip is enclosed by the
   // multiplexer's ring — the harness inside something. Each spawner keeps
   // its own hue; the shape is shared.
-  const chip = appendText(head, model.originRing === null ? "chip" : `chip ${model.originRing}`, model.letter);
+  const chip = document.createElement("span");
+  chip.className = model.originRing === null ? "chip" : `chip ${model.originRing}`;
   chip.dataset["provider"] = model.provider;
+  drawChipMark(chip, model.icon, model.letter);
+  head.append(chip);
   if (model.unread) {
     // Corner badge: absolutely positioned on the chip, card-colored ring.
     const dot = document.createElement("span");

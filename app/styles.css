@@ -548,6 +548,12 @@ body[data-fullscreen] #return-band {
   font-size: 0.977vw; /* 25px native */
   font-weight: 800;
 }
+/* A harness icon fills the same share of either chip: 26px native in the
+   42px card chip, about the letter's weight. */
+.chip-icon {
+  width: 62%;
+  height: 62%;
+}
 .chip[data-provider="claude"] {
   background: #d97757;
 }

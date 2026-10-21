@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Board and quota-rail chips now show each harness's brand icon instead of a
+  letter, drawn in the dark glyph color on the existing provider hue. Evener
+  has no mark usable at chip size, so it keeps its `E`, and any future provider
+  starts with a letter. The marks come from Lobe Icons and the harnesses' own
+  repositories, pinned to specific commits. Their licenses and a trademark
+  notice are in the new `THIRD_PARTY_NOTICES.md`.
+
 ### Fixed
 
 - Compaction no longer drops a Codex (or Claude) card off the board. Both
