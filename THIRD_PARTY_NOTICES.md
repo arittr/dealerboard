@@ -23,8 +23,8 @@ endorsement by their owners.
 | DeepSeek Harness | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317) `687f282` | apps/web/public/favicon.svg | MIT |
 | Qwen Code and Qwen quota | [QwenLM/qwen-code](https://github.com/QwenLM/qwen-code/tree/b8bc52db6f58f345b45e1d132490ed57516804d0) `b8bc52d` | packages/desktop/bootstrap/qwen-code-logo.svg | Apache-2.0 |
 
-Modifications: each mark is drawn in the chip's single glyph color, so the
-upstream fills (white, black, `#082DFF`, and a gradient) are dropped. The pi
+Modifications: each mark is drawn in a single color, its provider's chip hue,
+so the upstream fills (white, black, `#082DFF`, and a gradient) are dropped. The pi
 and oh-my-pi viewBoxes are cropped to the mark. The path data is otherwise
 unchanged.
 

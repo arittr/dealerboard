@@ -4,7 +4,7 @@
  *
  * A chip shows its harness's brand mark where one is usable at chip size,
  * else its letter. The marks are path data vendored from pinned upstream
- * commits and drawn in the chip's glyph color; their licenses and the
+ * commits and drawn in the provider's hue; their licenses and the
  * trademark notice live in THIRD_PARTY_NOTICES.md.
  */
 

@@ -97,12 +97,14 @@ The orphan tail remains one deterministic full-width block.
 
 - Status colors: working `#20B8FF`, waiting `#FFB020`, idle `#4ADE80`, error
   `#FF4D67`.
-- Provider chips keep their hue and draw the harness's brand mark in the
-  dark glyph color. The marks are Claude's spark, Codex's terminal cloud,
+- Provider chips draw the harness's brand mark in the provider's hue,
+  filling the chip's box with no fill behind it, so a mark keeps its detail
+  at chip size. The marks are Claude's spark, Codex's terminal cloud,
   Kimi's K, pi's block P, oh-my-pi's π, the Z.ai mark for ZCode (which has no
   mark of its own), DeepSeek Harness's whale, Grok's slashed circle, and Qwen
-  Code's mark. A harness without a mark usable at chip size keeps its letter:
-  today that is only Evener `E`, and any new provider starts with a letter.
+  Code's mark. A harness without a mark usable at chip size keeps its letter,
+  drawn the same way: today that is only Evener `E`, and any new provider
+  starts with a letter.
   The rail's quota chips use the same marks, with GLM wearing Z.ai's. The
   sources and licenses are in `THIRD_PARTY_NOTICES.md`.
 - The head shows the title and the status corner: an optional dim fact, the

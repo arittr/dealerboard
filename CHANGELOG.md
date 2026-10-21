@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Board and quota-rail chips now show each harness's brand icon instead of a
-  letter, drawn in the dark glyph color on the existing provider hue. Evener
-  has no mark usable at chip size, so it keeps its `E`, and any future provider
-  starts with a letter. The marks come from Lobe Icons and the harnesses' own
+  letter. The icon is drawn in the provider's hue at the chip's full size, with
+  no fill behind it. Evener has no mark usable at chip size, so it keeps its
+  `E`, drawn the same way, and any future provider starts with a letter. The marks come from Lobe Icons and the harnesses' own
   repositories, pinned to specific commits. Their licenses and a trademark
   notice are in the new `THIRD_PARTY_NOTICES.md`.
 

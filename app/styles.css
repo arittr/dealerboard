@@ -534,7 +534,7 @@ body[data-fullscreen] #return-band {
   opacity: 0.55;
 }
 
-/* Provider chip (locked hues below). */
+/* Provider chip: the mark is drawn in its locked hue (below). */
 .chip {
   position: relative;
   flex: none;
@@ -544,45 +544,45 @@ body[data-fullscreen] #return-band {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #10151c;
-  font-size: 0.977vw; /* 25px native */
+  font-size: 1.563vw; /* 40px native: a fallback letter fills the box like a mark */
   font-weight: 800;
+  line-height: 1;
 }
-/* A harness icon fills the same share of either chip: 26px native in the
-   42px card chip, about the letter's weight. */
+/* The harness icon fills its chip's box, drawn in the provider hue with no
+   fill behind it, so a mark keeps its detail at chip size. */
 .chip-icon {
-  width: 62%;
-  height: 62%;
+  width: 100%;
+  height: 100%;
 }
 .chip[data-provider="claude"] {
-  background: #d97757;
+  color: #d97757;
 }
 .chip[data-provider="codex"] {
-  background: #d946ef;
+  color: #d946ef;
 }
 .chip[data-provider="kimi"] {
-  background: #3b82f6;
+  color: #3b82f6;
 }
 .chip[data-provider="pi"] {
-  background: #0ea514;
+  color: #0ea514;
 }
 .chip[data-provider="omp"] {
-  background: #f5f0ea;
+  color: #f5f0ea;
 }
 .chip[data-provider="zcode"] {
-  background: #eab308;
+  color: #eab308;
 }
 .chip[data-provider="deepseek"] {
-  background: #2dd4bf;
+  color: #2dd4bf;
 }
 .chip[data-provider="grok"] {
-  background: #f472b6;
+  color: #f472b6;
 }
 .chip[data-provider="qwen"] {
-  background: #ef4444;
+  color: #ef4444;
 }
 .chip[data-provider="evener"] {
-  background: #a3e635;
+  color: #a3e635;
 }
 
 .unread-dot {
@@ -663,7 +663,7 @@ body[data-fullscreen] #return-band {
   width: 1.25vw; /* 32px native */
   height: 1.25vw;
   border-radius: 0.313vw; /* 8px native */
-  font-size: 0.781vw; /* 20px native */
+  font-size: 1.172vw; /* 30px native */
   opacity: 0.85;
 }
 .card.sub .card-title {
@@ -1035,24 +1035,24 @@ body[data-fullscreen] #rail {
   width: calc(1.171875vw * var(--quota-scale)); /* 30px */
   height: calc(1.171875vw * var(--quota-scale));
   border-radius: 22%;
-  color: #10151c;
-  font-size: calc(0.8203125vw * var(--quota-scale)); /* 21px */
+  font-size: calc(1.09375vw * var(--quota-scale)); /* 28px */
   font-weight: 700;
+  line-height: 1;
 }
 .quota-chip[data-provider="claude"] {
-  background: #d97757;
+  color: #d97757;
 }
 .quota-chip[data-provider="codex"] {
-  background: #d946ef;
+  color: #d946ef;
 }
 .quota-chip[data-provider="kimi"] {
-  background: #3b82f6;
+  color: #3b82f6;
 }
 .quota-chip[data-provider="zai"] {
-  background: #2dd4bf;
+  color: #2dd4bf;
 }
 .quota-chip[data-provider="qwen"] {
-  background: #ef4444;
+  color: #ef4444;
 }
 .quota-right {
   margin-left: auto;
