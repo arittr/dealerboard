@@ -352,3 +352,13 @@ From <https://github.com/QwenLM/qwen-code/blob/b8bc52db6f58f345b45e1d132490ed575
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+The package the Qwen Code mark comes from carries this NOTICE, from
+<https://github.com/QwenLM/qwen-code/blob/b8bc52db6f58f345b45e1d132490ed57516804d0/packages/desktop/NOTICE>:
+
+```text
+Qwen Code Desktop Shell
+Copyright 2026 Qwen Team
+
+This distribution includes Qwen Code and the Node.js runtime. Qwen Code is licensed under the Apache License 2.0. Node.js license notices are included with the bundled runtime.
+```
