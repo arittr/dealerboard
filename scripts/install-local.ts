@@ -1,11 +1,11 @@
 /**
  * Explicit macOS-local installer for the hook-driven session registry.
  *
- * The installer manages the daemon, LaunchAgent, shims, and grok hook only.
+ * The installer manages the daemon, LaunchAgent, shims, grok hook, and agy plugin only.
  *
  * Step order (any pre-hook failure exits nonzero immediately; this script
- * installs its own managed artifacts — the pi/omp shims and the grok hook
- * file — into provider dirs; it still never edits provider **config files**):
+ * installs its own managed artifacts — the pi/omp shims, the grok hook
+ * file, and the Antigravity plugin — into provider dirs; it still never edits provider **config files**):
  *   1. Require macOS; canonical paths resolve through node:os homedir().
  *   2. Preflight: an existing database newer than this build aborts the
  *      install before anything is clobbered — init would throw
@@ -19,8 +19,8 @@
  *   8. Replace the exact executable/log tokens in the plist template, write
  *      the canonical plist at mode 0600, and validate with plutil -lint.
  *   9. Bootstrap and kickstart the exact label.
- *   10. Install the managed shims and grok hook file into the provider
- *       dirs that exist; never overwrite unmarked user files.
+ *   10. Install the managed shims, grok hook file, and Antigravity plugin
+ *       into the provider dirs that exist; never overwrite unmarked user files.
  *   11. Print the canonical paths; Claude, Kimi, Codex, ZCode, and Qwen
  *       remain manual setup steps.
  *
@@ -36,6 +36,11 @@ import { fileURLToPath } from "node:url";
 import type { AppPaths } from "../src/core/paths";
 import { ensureAppDirectories, resolveAppPaths } from "../src/core/paths";
 import { LATEST_SCHEMA_VERSION } from "../src/core/schema";
+import {
+  AGY_PLUGIN_DIR_NAME,
+  type AgyPluginInstallOutcome,
+  installAgyPlugin as installAgyPluginFiles,
+} from "./agy-plugin-install";
 import { GROK_HOOK_NAME, type GrokHookInstallOutcome, installGrokHookFile } from "./grok-hook-install";
 
 const LABEL = "com.drewritter.dealerboard";
@@ -58,6 +63,8 @@ const SHIM_TARGETS = [
 const SHIM_MODE = 0o600;
 
 const GROK_HOOK_TEMPLATE = join("extensions", "grok", "dealerboard.hook.json");
+const AGY_PLUGIN_MANIFEST_TEMPLATE = join("extensions", "agy", "plugin.json");
+const AGY_PLUGIN_HOOKS_TEMPLATE = join("extensions", "agy", "hooks.json");
 
 const LAUNCHCTL = "/bin/launchctl";
 const PLUTIL = "/usr/bin/plutil";
@@ -168,6 +175,51 @@ const installGrokHook = (paths: AppPaths): void => {
   }
 };
 
+const readAgyPluginTemplate = (relativePath: string): string => {
+  try {
+    return readFileSync(join(repositoryRoot, relativePath), "utf8");
+  } catch (error) {
+    return fail("agy-plugin", `cannot read ${relativePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+const runAgyPluginInstall = (
+  geminiRoot: string,
+  pluginTemplate: string,
+  hooksTemplate: string,
+  executable: string,
+): AgyPluginInstallOutcome => {
+  try {
+    return installAgyPluginFiles({ geminiRoot, pluginTemplate, hooksTemplate, executable });
+  } catch {
+    return fail("agy-plugin", "extensions/agy templates are missing the managed keyword or executable token");
+  }
+};
+
+const installAgyPlugin = (paths: AppPaths): void => {
+  const geminiRoot = join(paths.home, ".gemini");
+  const destination = join(geminiRoot, "config", "plugins", AGY_PLUGIN_DIR_NAME);
+  const outcome = runAgyPluginInstall(
+    geminiRoot,
+    readAgyPluginTemplate(AGY_PLUGIN_MANIFEST_TEMPLATE),
+    readAgyPluginTemplate(AGY_PLUGIN_HOOKS_TEMPLATE),
+    paths.executable,
+  );
+  switch (outcome) {
+    case "skipped-no-gemini-home":
+      process.stdout.write(`install-local: skipping agy plugin (${geminiRoot} does not exist)\n`);
+      return;
+    case "skipped-user-content":
+      process.stdout.write(`install-local: NOT overwriting ${destination} — no managed marker (user content)\n`);
+      return;
+    case "unchanged":
+      return;
+    case "installed":
+      process.stdout.write(`install-local: installed agy plugin → ${destination}\n`);
+      return;
+  }
+};
+
 const main = (): void => {
   // 1. macOS only; resolveAppPaths resolves the home directory via node:os.
   if (process.platform !== "darwin") {
@@ -250,10 +302,11 @@ const main = (): void => {
   run("launchagent", LAUNCHCTL, ["bootstrap", `gui/${uid}`, paths.launchAgent]);
   run("launchagent", LAUNCHCTL, ["kickstart", "-k", serviceTarget]);
 
-  // 10. Install the managed shims and the grok hook file last — managed
+  // 10. Install the managed shims, grok hook file, and Antigravity plugin last — managed
   // artifacts must never activate before the compatible daemon is live.
   installShims(paths);
   installGrokHook(paths);
+  installAgyPlugin(paths);
 
   // 11. Report canonical paths; five provider integrations remain manual.
   process.stdout.write(
@@ -266,9 +319,9 @@ const main = (): void => {
       `  launchagent: ${paths.launchAgent}`,
       `  service:     ${serviceTarget}`,
       "",
-      "Managed pi/omp shims and the grok hook file were installed where their",
-      "provider dirs exist (see above). Claude, Kimi, Codex, ZCode, and Qwen",
-      "hooks are NOT installed — follow",
+      "Managed pi/omp shims, the grok hook file, and the Antigravity plugin were",
+      "installed where their provider dirs exist (see above). Claude, Kimi,",
+      "Codex, ZCode, and Qwen hooks are NOT installed — follow",
       "docs/hook-configuration.md to add them manually as the final setup step.",
       "",
     ].join("\n"),
