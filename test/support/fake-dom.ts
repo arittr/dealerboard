@@ -7,6 +7,7 @@ export class FakeElement {
   className = "";
   textContent: string | null = null;
   type = "";
+  scrollTop = 0;
 
   readonly tagName: string;
 
@@ -38,7 +39,37 @@ export class FakeElement {
   }
 
   replaceChildren(...nodes: FakeElement[]): void {
+    for (const oldChild of this.children) {
+      oldChild.scrollTop = 0;
+    }
     this.children.splice(0, this.children.length, ...nodes);
+  }
+
+  insertBefore(node: FakeElement, reference: FakeElement | null): FakeElement {
+    const existingIndex = this.children.indexOf(node);
+    if (existingIndex !== -1) {
+      this.children.splice(existingIndex, 1);
+    }
+    if (reference === null) {
+      this.children.push(node);
+      return node;
+    }
+    const refIndex = this.children.indexOf(reference);
+    if (refIndex === -1) {
+      throw new Error("insertBefore reference node is not a child");
+    }
+    this.children.splice(refIndex, 0, node);
+    return node;
+  }
+
+  removeChild(child: FakeElement): FakeElement {
+    const index = this.children.indexOf(child);
+    if (index === -1) {
+      throw new Error("removeChild target is not a child");
+    }
+    child.scrollTop = 0;
+    this.children.splice(index, 1);
+    return child;
   }
 
   setAttribute(name: string, value: string): void {

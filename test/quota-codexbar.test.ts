@@ -175,6 +175,67 @@ describe("parseCodexbarUsage", () => {
       { kind: "invalid" },
     );
   });
+
+  test("antigravity: preserves all four named Gemini and Claude/GPT windows in extras with normalized labels", () => {
+    expect(parseCodexbarUsage(fixture("codexbar-antigravity.json"), "antigravity")).toEqual({
+      kind: "ok",
+      reading: {
+        session: null,
+        weekly: null,
+        extras: [
+          {
+            id: "gemini-5h",
+            label: "Gemini 5h",
+            percentRemaining: 80,
+            resetAt: "2030-01-01T05:00:00.000Z",
+          },
+          {
+            id: "gemini-weekly",
+            label: "Gemini wk",
+            percentRemaining: 90,
+            resetAt: "2030-01-08T00:00:00.000Z",
+          },
+          {
+            id: "claude-gpt-5h",
+            label: "Claude/GPT 5h",
+            percentRemaining: 40,
+            resetAt: "2030-01-01T04:00:00.000Z",
+          },
+          {
+            id: "claude-gpt-weekly",
+            label: "Claude/GPT wk",
+            percentRemaining: 65,
+            resetAt: "2030-01-08T00:00:00.000Z",
+          },
+        ],
+      },
+    });
+  });
+
+  test("antigravity: filters nameless extraRateWindows before branching so dual-5h fallback still fires", () => {
+    const body = JSON.stringify([
+      {
+        provider: "antigravity",
+        usage: {
+          primary: { windowMinutes: 300, usedPercent: 0, resetsAt: "2030-01-01T05:00:00Z" },
+          secondary: { windowMinutes: 300, usedPercent: 100, resetsAt: "2030-01-01T04:00:00Z" },
+          tertiary: null,
+          extraRateWindows: [{ window: { windowMinutes: 300, usedPercent: 50, resetsAt: null } }],
+        },
+      },
+    ]);
+    expect(parseCodexbarUsage(body, "antigravity")).toEqual({
+      kind: "ok",
+      reading: {
+        session: null,
+        weekly: null,
+        extras: [
+          { id: "pool-5h-1", label: "Pool 1 5h", percentRemaining: 100, resetAt: "2030-01-01T05:00:00.000Z" },
+          { id: "pool-5h-2", label: "Pool 2 5h", percentRemaining: 0, resetAt: "2030-01-01T04:00:00.000Z" },
+        ],
+      },
+    });
+  });
 });
 
 describe("parseCodexbarWidgetSnapshot", () => {
@@ -190,12 +251,26 @@ describe("parseCodexbarWidgetSnapshot", () => {
           secondary: { windowMinutes: 10080, usedPercent: 55, resetsAt: "2026-08-27T21:36:00Z" },
           tertiary: null,
         },
+        {
+          provider: "antigravity",
+          primary: { windowMinutes: 300, usedPercent: 0, resetsAt: "2026-08-19T22:00:00Z" },
+          secondary: { windowMinutes: 300, usedPercent: 100, resetsAt: "2026-08-19T21:00:00Z" },
+          tertiary: null,
+        },
       ],
     });
     expect(parseCodexbarWidgetSnapshot(body, NOW_MS).get("alibabatokenplan")).toEqual({
       session: null,
       weekly: { percentRemaining: 45, resetAt: "2026-08-27T21:36:00.000Z" },
       extras: [],
+    });
+    expect(parseCodexbarWidgetSnapshot(body, NOW_MS).get("antigravity")).toEqual({
+      session: null,
+      weekly: null,
+      extras: [
+        { id: "pool-5h-1", label: "Pool 1 5h", percentRemaining: 100, resetAt: "2026-08-19T22:00:00.000Z" },
+        { id: "pool-5h-2", label: "Pool 2 5h", percentRemaining: 0, resetAt: "2026-08-19T21:00:00.000Z" },
+      ],
     });
   });
 

@@ -399,11 +399,39 @@ const applySessionStatusObserved = (
   return result.changes > 0 ? "applied" : "ignored";
 };
 
+const resolveProspectiveParent = (
+  db: Database,
+  provider: Provider,
+  sessionId: string,
+  parentSessionId: string,
+  fallbackParentSessionId?: string | null,
+): string | null => {
+  if (isValidProspectiveParent(db, provider, sessionId, parentSessionId)) {
+    return parentSessionId;
+  }
+  if (
+    typeof fallbackParentSessionId === "string" &&
+    fallbackParentSessionId.length > 0 &&
+    isValidProspectiveParent(db, provider, sessionId, fallbackParentSessionId)
+  ) {
+    return fallbackParentSessionId;
+  }
+  return null;
+};
+
 const applySubagentStart = (db: Database, event: Extract<RegistryEvent, { kind: "SubagentStart" }>): MutationResult => {
-  if (!isValidProspectiveParent(db, event.provider, event.sessionId, event.parentSessionId)) {
+  const resolvedParent = resolveProspectiveParent(
+    db,
+    event.provider,
+    event.sessionId,
+    event.parentSessionId,
+    event.fallbackParentSessionId,
+  );
+  if (resolvedParent === null) {
     return "ignored";
   }
   const existing = getRow(db, event.provider, event.sessionId);
+  const transcriptPath = event.transcriptPath ?? null;
   if (existing !== null) {
     // An identity currently stored as a top-level row keeps its role.
     if (existing.parent_session_id === null) {
@@ -413,14 +441,17 @@ const applySubagentStart = (db: Database, event: Extract<RegistryEvent, { kind: 
     db.run(
       `UPDATE active_sessions
        SET parent_session_id = ?, status = 'idle', title = ?, project = ?,
+           transcript_path = COALESCE(?, transcript_path),
            model = COALESCE(?, model),
+           ended_at = NULL,
            status_since = CASE WHEN status IS NOT 'idle' THEN ? ELSE status_since END,
            updated_at = ?
        WHERE provider = ? AND session_id = ?`,
       [
-        event.parentSessionId,
+        resolvedParent,
         event.title,
         event.project,
+        transcriptPath,
         event.model,
         event.observedAt,
         event.observedAt,
@@ -433,20 +464,63 @@ const applySubagentStart = (db: Database, event: Extract<RegistryEvent, { kind: 
   db.run(
     `INSERT INTO active_sessions
        (${COLUMNS}, status_since)
-     VALUES (?, ?, ?, 'idle', ?, ?, NULL, ?, ?, NULL, 0, NULL, ?, NULL, NULL, 0, NULL, ?)`,
+     VALUES (?, ?, ?, 'idle', ?, ?, NULL, ?, ?, NULL, 0, ?, ?, NULL, NULL, 0, NULL, ?)`,
     [
       event.provider,
       event.sessionId,
-      event.parentSessionId,
+      resolvedParent,
       event.title,
       event.project,
       event.observedAt,
       event.observedAt,
+      transcriptPath,
       event.model,
       event.observedAt,
     ],
   );
   return "applied";
+};
+
+const applySubagentObserved = (
+  db: Database,
+  event: Extract<RegistryEvent, { kind: "SubagentObserved" }>,
+): MutationResult => {
+  const existing = getRow(db, event.provider, event.sessionId);
+  if (existing === null) {
+    return applySubagentStart(db, { ...event, kind: "SubagentStart" });
+  }
+  if (existing.parent_session_id === null) {
+    return "ignored";
+  }
+  const result = db.run(
+    `UPDATE active_sessions
+     SET title = COALESCE(title, ?),
+         project = COALESCE(project, ?),
+         model = COALESCE(model, ?),
+         transcript_path = COALESCE(transcript_path, ?),
+         ended_at = NULL
+     WHERE provider = ? AND session_id = ?
+       AND (
+         ended_at IS NOT NULL
+         OR (? IS NOT NULL AND title IS NULL)
+         OR (? IS NOT NULL AND project IS NULL)
+         OR (? IS NOT NULL AND model IS NULL)
+         OR (? IS NOT NULL AND transcript_path IS NULL)
+       )`,
+    [
+      event.title,
+      event.project,
+      event.model,
+      event.transcriptPath,
+      event.provider,
+      event.sessionId,
+      event.title,
+      event.project,
+      event.model,
+      event.transcriptPath,
+    ],
+  );
+  return result.changes > 0 ? "applied" : "ignored";
 };
 
 /** The single union member covering every plain per-session status/flag event. */
@@ -531,13 +605,49 @@ const applySessionEnd = (db: Database, event: Extract<RegistryEvent, { kind: "Se
   return "applied";
 };
 
+const hasDirectChildren = (db: Database, provider: Provider, sessionId: string): boolean =>
+  db
+    .query("SELECT 1 FROM active_sessions WHERE provider = ? AND parent_session_id = ? LIMIT 1")
+    .get(provider, sessionId) !== null;
+
 const applySubagentStop = (db: Database, event: Extract<RegistryEvent, { kind: "SubagentStop" }>): MutationResult => {
   const existing = getRow(db, event.provider, event.sessionId);
   // Only an existing child row stops; top-level rows end via SessionEnd.
   if (existing === null || existing.parent_session_id === null) {
     return "ignored";
   }
+  // Antigravity maps turn-end Stop(fullyIdle: true) on child conversations to
+  // SubagentStop, so a swarm worker that goes asleep on the board while its
+  // nested helper is still working must stay as an anchor until leaves finish.
+  // Non-agy SubagentStop is terminal teardown and cascades via foreign key.
+  if (event.provider === "agy" && hasDirectChildren(db, event.provider, event.sessionId)) {
+    db.run(
+      `UPDATE active_sessions
+       SET status = 'idle',
+           ended_at = ?,
+           status_since = CASE WHEN status IS NOT 'idle' THEN ? ELSE status_since END,
+           updated_at = ?
+       WHERE provider = ? AND session_id = ?`,
+      [event.observedAt, event.observedAt, event.observedAt, event.provider, event.sessionId],
+    );
+    return "applied";
+  }
+  let parentId: string | null = existing.parent_session_id;
   db.run("DELETE FROM active_sessions WHERE provider = ? AND session_id = ?", [event.provider, event.sessionId]);
+  while (parentId !== null) {
+    const ancestor = getRow(db, event.provider, parentId);
+    if (
+      ancestor === null ||
+      ancestor.parent_session_id === null ||
+      ancestor.ended_at === null ||
+      hasDirectChildren(db, event.provider, parentId)
+    ) {
+      break;
+    }
+    const nextParentId = ancestor.parent_session_id;
+    db.run("DELETE FROM active_sessions WHERE provider = ? AND session_id = ?", [event.provider, parentId]);
+    parentId = nextParentId;
+  }
   return "applied";
 };
 
@@ -553,6 +663,8 @@ const applyEvent = (db: Database, event: RegistryEvent): MutationResult => {
       return applySessionModelChanged(db, event);
     case "SubagentStart":
       return applySubagentStart(db, event);
+    case "SubagentObserved":
+      return applySubagentObserved(db, event);
     case "SessionStatusObserved":
       return applySessionStatusObserved(db, event);
     case "Activity":
@@ -631,21 +743,22 @@ export const listSessions = (db: Database): ActiveSession[] => {
 
 /**
  * The session-facts-resolver view: every top-level row's identity, stored
- * title, model, activity line, and transcript path, plus native Codex children
- * whose rollouts supply the same facts. Read-only.
+ * title, model, activity line, and transcript path, plus native Codex and
+ * Antigravity children whose transcripts/summaries supply facts. Read-only.
  */
 export const listTitleTargets = (db: Database): TitleTarget[] =>
   db
     .query(
-      `SELECT provider, session_id, title, model, activity_line, transcript_path FROM active_sessions
-       WHERE parent_session_id IS NULL OR provider = 'codex'
+      `SELECT provider, session_id, parent_session_id, title, model, activity_line, transcript_path FROM active_sessions
+       WHERE parent_session_id IS NULL OR provider IN ('codex', 'agy')
        ORDER BY logical_slot ASC`,
     )
     .all()
     .map((row) => {
-      const { provider, session_id, title, model, activity_line, transcript_path } = row as {
+      const { provider, session_id, parent_session_id, title, model, activity_line, transcript_path } = row as {
         provider: Provider;
         session_id: string;
+        parent_session_id: string | null;
         title: string | null;
         model: string | null;
         activity_line: string | null;
@@ -654,6 +767,7 @@ export const listTitleTargets = (db: Database): TitleTarget[] =>
       return {
         provider,
         sessionId: session_id,
+        isSubagent: parent_session_id !== null,
         title,
         model,
         activityLine: activity_line,
@@ -960,10 +1074,11 @@ export type SessionActivityLineUpdate = {
   activityLine: string;
 };
 
-/** The registry fields the daemon's session-facts resolver needs per top-level row. */
+/** The registry fields the daemon's session-facts resolver needs per target row. */
 export type TitleTarget = {
   provider: Provider;
   sessionId: string;
+  isSubagent?: boolean;
   title: string | null;
   /** Stored model id, for the differs-check that skips no-op write-backs. */
   model: string | null;
@@ -1014,6 +1129,8 @@ export type PaseoSyncState = {
   title: string | null;
   /** Paseo's persisted lifecycle (`lastStatus`), or null when unreported or unrecognized. */
   lastStatus: PaseoAgentStatus | null;
+  /** Concrete runtime model id from Paseo (`runtimeInfo.model`), or null/omitted. */
+  model?: string | null;
 };
 
 /**
@@ -1108,6 +1225,13 @@ export const syncPaseoStates = (
           [state.title, state.provider, state.sessionId, state.title],
         );
         changed += titleResult.changes;
+      }
+      if (state.model !== undefined && state.model !== null) {
+        const modelResult = db.run(
+          "UPDATE active_sessions SET model = ? WHERE provider = ? AND session_id = ? AND parent_session_id IS NULL AND model IS NULL",
+          [state.model, state.provider, state.sessionId],
+        );
+        changed += modelResult.changes;
       }
       if (state.requiresAttention) {
         // Flagged: set unread only when currently null, to the flag time —
@@ -1414,7 +1538,10 @@ export const pruneStaleSessions = (db: Database, cutoffIso: string, zcodeCutoffI
     const keep = new Set<string>();
     const stack: string[] = [];
     for (const row of rows) {
-      const inLease = row.provider === "zcode" ? row.updated_at >= zcodeCutoffIso : row.updated_at >= cutoffIso;
+      const inLease =
+        row.provider === "zcode" || row.provider === "agy"
+          ? row.updated_at >= zcodeCutoffIso
+          : row.updated_at >= cutoffIso;
       const liveViewClock = row.viewed_since !== null && (row.done_since !== null || row.status === "error");
       if (inLease || row.unread_since !== null || liveViewClock) {
         const key = keyOf(row.provider, row.session_id);

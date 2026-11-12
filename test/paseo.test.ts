@@ -81,6 +81,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -143,6 +144,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -177,6 +179,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -208,6 +211,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -238,6 +242,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -262,6 +267,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -289,6 +295,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -313,6 +320,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -360,6 +368,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -414,6 +423,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: null,
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -491,6 +501,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: "my full title from runtimeInfo",
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -521,6 +532,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: "title from persistence metadata",
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -549,6 +561,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: "top-level truncated title",
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -599,6 +612,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: "a".repeat(256),
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -632,6 +646,7 @@ describe("createPaseoAgentStateLoader", () => {
         archivedAt: null,
         title: "runtime title",
         lastStatus: null,
+        model: null,
       },
     ]);
   });
@@ -644,5 +659,88 @@ describe("createPaseoAgentStateLoader", () => {
       files: { [join(AGENTS_DIR, "work/agent-1.json")]: content },
     });
     expect((await loader(AGENTS_DIR))[0]?.parentAgentId).toBe("a".repeat(256));
+  });
+
+  test("maps antigravity to agy, unwraps plugin:{...} conversationId, falls back to pluginProviderPersistence, and parses runtimeInfo.model", async () => {
+    const path = join(AGENTS_DIR, "work/agent-1.json");
+    const convId = "67c5e425-bd1e-4e7d-bced-6e51c78b1693";
+    const wrapped = `plugin:${JSON.stringify({ version: 1, data: { conversationId: convId } })}`;
+    const { loader, fs } = makeLoader({
+      dirs: oneRecordFs(),
+      stats: { [path]: { mtimeMs: 100, size: 500 } },
+      files: {
+        [path]: agentRecord({
+          provider: "antigravity",
+          runtimeInfo: { sessionId: wrapped, model: "gemini-3.1-pro-high" },
+          persistence: { sessionId: wrapped },
+        }),
+      },
+    });
+    expect(await loader(AGENTS_DIR)).toEqual([
+      {
+        provider: "agy",
+        sessionId: convId,
+        agentId: "agent-1",
+        requiresAttention: true,
+        isSubagent: false,
+        parentAgentId: null,
+        attentionTimestamp: null,
+        updatedAt: null,
+        archivedAt: null,
+        title: null,
+        lastStatus: null,
+        model: "gemini-3.1-pro-high",
+      },
+    ]);
+
+    // Fallback to persistence.sessionId ("plugin:{...}") when runtimeInfo.sessionId is absent
+    fs.stats.set(path, { mtimeMs: 101, size: 501 });
+    fs.files.set(
+      path,
+      agentRecord({
+        provider: "antigravity",
+        runtimeInfo: { model: "auto" },
+        persistence: { sessionId: wrapped },
+      }),
+    );
+    expect(await loader(AGENTS_DIR)).toMatchObject([{ provider: "agy", sessionId: convId, model: null }]);
+
+    // Fallback to persistence.metadata.pluginProviderPersistence.data.conversationId
+    fs.stats.set(path, { mtimeMs: 102, size: 502 });
+    fs.files.set(
+      path,
+      agentRecord({
+        provider: "antigravity",
+        runtimeInfo: { model: "default" },
+        persistence: {
+          metadata: { pluginProviderPersistence: { version: 1, data: { conversationId: "fallback-conv" } } },
+        },
+      }),
+    );
+    expect(await loader(AGENTS_DIR)).toMatchObject([{ provider: "agy", sessionId: "fallback-conv", model: null }]);
+
+    // Empty runtimeInfo.model normalizes to null
+    fs.stats.set(path, { mtimeMs: 103, size: 503 });
+    fs.files.set(
+      path,
+      agentRecord({
+        provider: "antigravity",
+        runtimeInfo: { sessionId: wrapped, model: "" },
+        persistence: {},
+      }),
+    );
+    expect((await loader(AGENTS_DIR))[0]?.model).toBeNull();
+
+    // Malformed plugin: strings skip the record rather than emitting raw "plugin:..."
+    fs.stats.set(path, { mtimeMs: 104, size: 504 });
+    fs.files.set(
+      path,
+      agentRecord({
+        provider: "antigravity",
+        runtimeInfo: { sessionId: "plugin:not-json" },
+        persistence: { sessionId: 'plugin:{"version":1,"data":{}}' },
+      }),
+    );
+    expect(await loader(AGENTS_DIR)).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ const makeResolver = (seed?: {
   lists?: Record<string, string[]>;
   zcodeDatabasePath?: string;
   grokSessionsRoot?: string;
+  agyDatabasePath?: string;
 }): { resolver: ReturnType<typeof createSessionFactsResolver>; fs: FakeFs } => {
   const stats = new Map(Object.entries(seed?.stats ?? {}));
   const tails = new Map(Object.entries(seed?.tails ?? {}));
@@ -42,6 +43,7 @@ const makeResolver = (seed?: {
     kimiIndexPath: KIMI_INDEX,
     zcodeDatabasePath: seed?.zcodeDatabasePath ?? "/nonexistent/zcode/db.sqlite",
     grokSessionsRoot: seed?.grokSessionsRoot ?? "/nonexistent/grok/sessions",
+    ...(seed?.agyDatabasePath !== undefined ? { agyDatabasePath: seed.agyDatabasePath } : {}),
     statPath: async (path) => stats.get(path) ?? null,
     listDirectories: async (path) => lists.get(path) ?? [],
     readTail: async (path) => {
@@ -1367,5 +1369,125 @@ describe("activity line resolution", () => {
         ])
       ).activities,
     ).toEqual([{ provider: "codex", sessionId: "c2", activityLine: "shell ls" }]);
+  });
+});
+
+describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl activity)", () => {
+  test("reads uncheckpointed WAL title updates from conversation_summaries.db and preserves named subagent titles", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dealerboard-agy-titles-"));
+    const dbPath = join(dir, "conversation_summaries.db");
+    const writer = new Database(dbPath, { create: true, readwrite: true });
+    try {
+      writer.exec("PRAGMA journal_mode = WAL");
+      writer.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT ''
+        );
+      `);
+      writer.run("INSERT INTO conversation_summaries (conversation_id, title) VALUES (?, ?)", ["conv-1", ""]);
+      writer.run("INSERT INTO conversation_summaries (conversation_id, title) VALUES (?, ?)", [
+        "child-named",
+        "DB Summary Should Not Overwrite AgentName",
+      ]);
+      writer.run("INSERT INTO conversation_summaries (conversation_id, title) VALUES (?, ?)", [
+        "child-self",
+        "Self Subagent Summary",
+      ]);
+
+      const { resolver } = makeResolver({ agyDatabasePath: dbPath });
+      const first = await resolver.resolve([
+        {
+          provider: "agy",
+          sessionId: "conv-1",
+          isSubagent: false,
+          title: null,
+          model: null,
+          activityLine: null,
+          transcriptPath: null,
+        },
+        {
+          provider: "agy",
+          sessionId: "child-named",
+          isSubagent: true,
+          title: "researcher",
+          model: null,
+          activityLine: null,
+          transcriptPath: null,
+        },
+        {
+          provider: "agy",
+          sessionId: "child-self",
+          isSubagent: true,
+          title: null,
+          model: null,
+          activityLine: null,
+          transcriptPath: null,
+        },
+      ]);
+      expect(first.titles).toEqual([{ provider: "agy", sessionId: "child-self", title: "Self Subagent Summary" }]);
+
+      // Update conv-1 inside WAL without checkpointing the main .db file!
+      writer.run("UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", [
+        "  Add   AGY   support  ",
+        "conv-1",
+      ]);
+
+      const second = await resolver.resolve([
+        {
+          provider: "agy",
+          sessionId: "conv-1",
+          isSubagent: false,
+          title: null,
+          model: null,
+          activityLine: null,
+          transcriptPath: null,
+        },
+      ]);
+      expect(second.titles).toEqual([{ provider: "agy", sessionId: "conv-1", title: "Add AGY support" }]);
+    } finally {
+      writer.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("classifies transcript.jsonl PLANNER_RESPONSE tool_calls into bounded categories without leaking arguments", async () => {
+    const plannerStep = (name: string, args: Record<string, string>) =>
+      `${JSON.stringify({
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        tool_calls: [{ id: "tc-1", name, args }],
+      })}\n`;
+
+    const cases: ReadonlyArray<[string, Record<string, string>, string]> = [
+      ["read_file", { Path: '"/secret/file.ts"' }, "File"],
+      ["run_command", { CommandLine: '"rm -rf /"', WaitMsBeforeAsync: "5000" }, "Command"],
+      ["search_web", { query: '"antigravity"', domain: "null" }, "Search"],
+      ["fetch", { Url: '"https://example.com"' }, "Request"],
+      ["invoke_subagent", { TypeName: '"self"' }, "Tool"],
+    ];
+
+    for (const [toolName, args, expectedCategory] of cases) {
+      const path = `/brain/${toolName}/transcript.jsonl`;
+      const tail = plannerStep(toolName, args);
+      const { resolver } = makeResolver({
+        stats: { [path]: { mtimeMs: 100, size: tail.length } },
+        tails: { [path]: tail },
+      });
+      const result = await resolver.resolve([
+        {
+          provider: "agy",
+          sessionId: `conv-${toolName}`,
+          isSubagent: false,
+          title: null,
+          model: null,
+          activityLine: null,
+          transcriptPath: path,
+        },
+      ]);
+      expect(result.activities).toEqual([
+        { provider: "agy", sessionId: `conv-${toolName}`, activityLine: expectedCategory },
+      ]);
+    }
   });
 });

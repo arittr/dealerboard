@@ -146,6 +146,7 @@ source checkout.
 | ZCode | Manual hooks | Work, approval wait, finish; one-hour stale lease | Flash |
 | Grok | Installer-managed hook when `~/.grok` exists | Work, permission wait, finish, failure | Flash |
 | Qwen Code | Manual hooks | Work, permission wait, finish, failure | Flash |
+| Google Antigravity (`agy`) | Installer-managed plugin when `~/.gemini` exists | Work, question wait, finish, failure, background work, native/swarm subagents; one-hour stale lease | Paseo route when Paseo-hosted; otherwise flash |
 | Evener | Automatic local AppWire discovery | Inventory, work, question/escalation wait, finish, failure, archive removal, subagents | Flash |
 | DeepSeek | Protocol/decoder support only; no public setup adapter | Depends on external event ingress | Flash |
 
@@ -185,7 +186,8 @@ itself.
 - **Evener:** supplies local inventory and lifecycle state over authenticated
   AppWire v7.
 - **[CodexBar](https://github.com/steipete/CodexBar):** supplies quota windows
-  for Claude, Codex, Kimi, GLM/zai, and Qwen. Codex collection discovers all
+  for Claude, Codex, Kimi, GLM/zai, Qwen, and Antigravity (`AGY`, including both
+  `Gemini` and `Claude/GPT` 5-hour and weekly pools). Codex collection discovers all
   saved accounts with `--all-accounts`; each retains its own source measurement.
 - **`cswap`:** supplies numeric Claude account meters and saved sign-in health.
   `Sign in again` means renew that saved sign-in through cswap; the strip's
@@ -216,12 +218,11 @@ Codex activity is unknown and has no active dot. Tap a meter for all published
 windows, measurement age, and normalized health guidance.
 
 The internal `QUOTA_DENSITY` setting lives in `app/src/quota-density.ts` and
-defaults to `"comfortable"`. At 2560 × 720, comfortable supports two Claude
-and two Codex accounts plus Kimi, GLM, and Qwen; compact supports four of each
-plus the same singles. There is no automatic shrinking or quota scrolling.
-Other combinations need a separate capacity decision. The coordinated app
-and daemon use quota schema v3 only: old quota snapshots are ignored until
-recollection, so install both artifacts together.
+defaults to `"comfortable"`. When the published quota stack exceeds the height
+below the pinned token and unread headers, `.rail-quota-zone` scrolls
+vertically in place while preserving scroll offset across live rail refreshes.
+The coordinated app and daemon use quota schema v3 only: old quota snapshots are
+ignored until recollection, so install both artifacts together.
 
 For a synthetic full-app preview, run `bun scripts/quota-preview.ts` and open
 its loopback URL at 2560 × 720. Density, account count, scenario, and clock
@@ -292,10 +293,11 @@ seconds old. Check the LaunchAgent and logs first.
 ### A provider does not appear
 
 Start a new provider session after installing its hooks, submit one prompt,
-then run `sessions list`. Pi, oh-my-pi, and Grok are installed only when their
-provider home directories existed during `install-local`; rerun the installer
-after installing those providers. Codex command hooks must also be reviewed
-and trusted after installation or any hook-definition edit.
+then run `sessions list`. Pi, oh-my-pi, Grok, and Antigravity (`agy`) are
+installed only when their provider home directories existed during
+`install-local`; rerun the installer after installing those providers. Codex
+command hooks must also be reviewed and trusted after installation or any
+hook-definition edit.
 
 ## Uninstall
 
@@ -315,9 +317,10 @@ rm -f "$HOME/Library/LaunchAgents/com.drewritter.dealerboard.plist"
 rm -rf "/Applications/Dealerboard.app"
 ```
 
-Remove `dealerboard.ts` from Pi/oh-my-pi and `dealerboard.json` from Grok only
-if the file still carries Dealerboard's managed marker. Finally, if you want
-to erase the registry, snapshots, installed daemon, and logs:
+Remove `dealerboard.ts` from Pi/oh-my-pi, `dealerboard.json` from Grok, and
+`~/.gemini/config/plugins/dealerboard/` from Antigravity only if the artifact
+still carries Dealerboard's managed marker. Finally, if you want to erase the
+registry, snapshots, installed daemon, and logs:
 
 ```bash
 rm -rf "$HOME/Library/Application Support/com.drewritter.dealerboard"
@@ -356,7 +359,7 @@ pre-push hook runs `bun run check`.
 
 - `src/core/` — event decoding, registry, projection daemon, and collectors.
 - `app/` — strip frontend and Tauri host.
-- `extensions/` — installer-managed Pi, oh-my-pi, and Grok adapters.
+- `extensions/` — installer-managed Pi, oh-my-pi, Grok, and Antigravity adapters.
 - `test/` — behavioral tests.
 
 ## Release scope

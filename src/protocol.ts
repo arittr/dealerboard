@@ -16,6 +16,7 @@ export const PROVIDER_KEYS = [
   "grok",
   "qwen",
   "evener",
+  "agy",
 ] as const;
 
 export type Provider = (typeof PROVIDER_KEYS)[number];
@@ -90,8 +91,22 @@ export type RegistryEvent =
       provider: Provider;
       sessionId: string;
       parentSessionId: string;
+      fallbackParentSessionId?: string | null;
       title: string | null;
       project: string | null;
+      transcriptPath?: string | null;
+      model: string | null;
+      observedAt: string;
+    }
+  | {
+      kind: "SubagentObserved";
+      provider: Provider;
+      sessionId: string;
+      parentSessionId: string;
+      fallbackParentSessionId?: string | null;
+      title: string | null;
+      project: string | null;
+      transcriptPath: string | null;
       model: string | null;
       observedAt: string;
     }

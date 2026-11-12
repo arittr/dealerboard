@@ -7,6 +7,7 @@ import { parseClaudeSwapAccounts } from "../src/core/claude-swap-quota";
 import { codexAccountId } from "../src/core/codexbar-accounts";
 import type { DiagnosticRecord } from "../src/core/diagnostics";
 import {
+  buildQuotaExecPath,
   CODEXBAR_BINARY_CANDIDATES,
   CODEXBAR_PROVIDER_ARGS,
   createQuotaCollector,
@@ -47,15 +48,16 @@ const widgetSnapshot = (generatedAt: string): string =>
     ],
   });
 
-// Keyed by the CodexBar --provider argument the collector spawns (qwen maps to alibabatokenplan).
+// Keyed by the CodexBar --provider argument the collector spawns (qwen maps to alibabatokenplan, agy maps to antigravity).
 const FIXTURE_BY_PROVIDER: Record<string, string> = {
   claude: "codexbar-claude.json",
   codex: "codexbar-codex.json",
   kimi: "codexbar-kimi.json",
   zai: "codexbar-zai.json",
   alibabatokenplan: "codexbar-qwen.json",
+  antigravity: "codexbar-antigravity.json",
 };
-const ALL_PROVIDERS = ["claude", "codex", "kimi", "zai", "qwen"] as const;
+const ALL_PROVIDERS = ["claude", "codex", "kimi", "zai", "qwen", "agy"] as const;
 
 describe("createQuotaCollector", () => {
   let tempDir: string;
@@ -669,7 +671,7 @@ describe("createQuotaCollector", () => {
     expect(parseQuotaSnapshot(JSON.parse(readFileSync(quotaPath, "utf8"))).providers.codex?.accounts).toHaveLength(2);
   });
 
-  test("publishes all five providers in contract order after successful runs", async () => {
+  test("publishes all six providers in contract order after successful runs", async () => {
     const harness = makeHarness();
     await createQuotaCollector(harness.deps).pollNow();
     const writes = harness.writes();
@@ -688,9 +690,21 @@ describe("createQuotaCollector", () => {
     expect(snapshot.providers["zai"]?.percentRemaining).toBe(87.5);
     expect(snapshot.providers["zai"]?.weeklyPercentRemaining).toBe(62.5);
     expect(snapshot.providers["qwen"]).toMatchObject({ percentRemaining: 75, weeklyPercentRemaining: 50 });
+    expect(snapshot.providers["agy"]).toMatchObject({
+      percentRemaining: null,
+      weeklyPercentRemaining: null,
+      unavailable: false,
+      fetchedAt: NOW,
+    });
+    expect(snapshot.providers["agy"]?.extraWindows.map((w) => w.label)).toEqual([
+      "Gemini 5h",
+      "Gemini wk",
+      "Claude/GPT 5h",
+      "Claude/GPT wk",
+    ]);
     // Grouped claude is served by the cswap read — no codexbar claude probe.
     expect(harness.calls).toEqual(
-      (["codex", "kimi", "zai", "qwen"] as const).map((provider) => [
+      (["codex", "kimi", "zai", "qwen", "agy"] as const).map((provider) => [
         "usage",
         "--provider",
         CODEXBAR_PROVIDER_ARGS[provider],
@@ -703,7 +717,7 @@ describe("createQuotaCollector", () => {
     );
     expect(harness.claudeSwapCalls).toEqual([["list", "--json"]]);
     expect(harness.claudeSwapTimeouts).toEqual([5_000]);
-    expect(harness.timeouts).toEqual([90_000, 90_000, 90_000, 90_000]);
+    expect(harness.timeouts).toEqual([90_000, 90_000, 90_000, 90_000, 90_000]);
     expect(QUOTA_EXEC_TIMEOUT_MS).toBe(90_000);
     expect(QUOTA_POLL_INTERVAL_MS).toBe(120_000);
     expect(snapshot.providers["claude"]?.accounts.map((account) => account.id)).toEqual([
@@ -718,7 +732,7 @@ describe("createQuotaCollector", () => {
     const harness = makeHarness();
     await createQuotaCollector(harness.deps).pollNow();
     const snapshot = parseQuotaSnapshot(JSON.parse(harness.writes().at(-1) ?? ""));
-    expect(harness.calls.length).toBe(4);
+    expect(harness.calls.length).toBe(5);
     expect(harness.calls.some((call) => call[2] === "claude")).toBe(false);
     expect(harness.claudeSwapCalls).toEqual([["list", "--json"]]);
     expect(harness.claudeSwapTimeouts).toEqual([5_000]);
@@ -966,7 +980,7 @@ describe("createQuotaCollector", () => {
     const claude = parseQuotaSnapshot(JSON.parse(harness.writes().at(-1) ?? "")).providers["claude"];
     expect(claude).toMatchObject({ percentRemaining: null, unavailable: false, fetchedAt: NOW });
     expect(claude?.accounts.every((account) => account.unavailable)).toBe(true);
-    expect(harness.calls.length).toBe(callsAfterFirstPass + 4); // codex, kimi, zai, qwen only
+    expect(harness.calls.length).toBe(callsAfterFirstPass + 5); // codex, kimi, zai, qwen, agy only
     expect(harness.diagnostics.filter((record) => record.code === "quota_failed")).toEqual([]);
     expect(harness.diagnostics.filter((record) => record.code === "quota_accounts_failed")).toHaveLength(1);
 
@@ -1028,19 +1042,19 @@ describe("createQuotaCollector", () => {
     const failures = () =>
       harness.diagnostics.filter((record) => record.code === "quota_failed" || record.code === "quota_accounts_failed");
     // Grouped claude is served by cswap and never fails through the probe loop.
-    const PROBING_PROVIDERS = ["codex", "kimi", "zai", "qwen"] as const;
+    const PROBING_PROVIDERS = ["codex", "kimi", "zai", "qwen", "agy"] as const;
     harness.fail(...PROBING_PROVIDERS);
     await collector.pollNow(); // first pass from cold start
     await collector.pollNow(); // repeated failure — no new records
-    expect(failures().length).toBe(4);
+    expect(failures().length).toBe(5);
     expect(new Set(failures().map((record) => record.provider))).toEqual(new Set(PROBING_PROVIDERS));
     expect(failures().every((record) => record.provider !== "claude")).toBe(true);
     harness.heal(...PROBING_PROVIDERS);
     await collector.pollNow(); // recovery emits nothing
-    expect(failures().length).toBe(4);
+    expect(failures().length).toBe(5);
     harness.fail(...PROBING_PROVIDERS);
     await collector.pollNow(); // recovery → failure is a new transition
-    expect(failures().length).toBe(8);
+    expect(failures().length).toBe(10);
   });
 
   test("a nonzero exit and unparseable stdout degrade to unavailable without escaping pollNow", async () => {
@@ -1072,7 +1086,7 @@ describe("createQuotaCollector", () => {
     harness.omit("kimi");
     await createQuotaCollector(harness.deps).pollNow();
     const snapshot = parseQuotaSnapshot(JSON.parse(harness.writes()[0] ?? ""));
-    expect(Object.keys(snapshot.providers)).toEqual(["claude", "codex", "zai", "qwen"]);
+    expect(Object.keys(snapshot.providers)).toEqual(["claude", "codex", "zai", "qwen", "agy"]);
   });
 
   test("the widget snapshot rescues a provider whose CLI probe fails", async () => {
@@ -1244,7 +1258,7 @@ describe("createQuotaCollector", () => {
     const harness = makeHarness();
     const collector = createQuotaCollector(harness.deps);
     await Promise.all([collector.pollNow(), collector.pollNow()]);
-    expect(harness.calls.length).toBe(4);
+    expect(harness.calls.length).toBe(5);
     expect(harness.claudeSwapCalls).toEqual([["list", "--json"]]);
   });
 
@@ -1517,7 +1531,22 @@ describe("createQuotaCollector", () => {
     );
     await createQuotaCollector(harness.deps).pollNow();
     expect(sequence[0]).toBe("cswap");
-    expect(sequence.slice(1)).toEqual(["codexbar:codex", "codexbar:kimi", "codexbar:zai", "codexbar:alibabatokenplan"]);
+    expect(sequence.slice(1)).toEqual([
+      "codexbar:codex",
+      "codexbar:kimi",
+      "codexbar:zai",
+      "codexbar:alibabatokenplan",
+      "codexbar:antigravity",
+    ]);
+  });
+
+  test("buildQuotaExecPath prepends ~/.local/bin, /opt/homebrew/bin, and /usr/local/bin without duplicating entries", () => {
+    expect(buildQuotaExecPath("/Users/test", "/usr/bin:/bin:/opt/homebrew/bin")).toBe(
+      "/Users/test/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+    );
+    expect(buildQuotaExecPath("/Users/test", "")).toBe(
+      "/Users/test/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    );
   });
 
   test("each successful cswap read restamps the grouped entry; the history ring does not grow", async () => {

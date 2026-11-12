@@ -18,6 +18,7 @@ describe("modelLabel", () => {
     expect(modelLabel("zai/glm-5.3", 10)).toBe("glm-5.3");
     expect(modelLabel("openai/o3", 10)).toBe("o3");
     expect(modelLabel("grok-4.6", 10)).toBe("4.6");
+    expect(modelLabel("gemini-3.1-pro", 10)).toBe("3.1-pro");
   });
 
   test("keeps an unprefixed id", () => {
@@ -53,6 +54,7 @@ describe("PROVIDER_LETTERS", () => {
       grok: "G",
       qwen: "Q",
       evener: "E",
+      agy: "A",
     });
   });
 });
@@ -69,6 +71,7 @@ describe("PROVIDER_ICONS", () => {
     expect(QUOTA_PROVIDER_ICONS.kimi).toBe(PROVIDER_ICONS.kimi);
     expect(QUOTA_PROVIDER_ICONS.zai).toBe(PROVIDER_ICONS.zcode);
     expect(QUOTA_PROVIDER_ICONS.qwen).toBe(PROVIDER_ICONS.qwen);
+    expect(QUOTA_PROVIDER_ICONS.agy).toBe(PROVIDER_ICONS.agy);
   });
 
   test("every mark is square, colorless path data the chip can tint", () => {

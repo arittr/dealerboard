@@ -12,6 +12,7 @@ import {
   clearAllSessions,
   clearSession,
   listSessions,
+  listTitleTargets,
   pruneStaleSessions,
   sweepExpiredResults,
   syncPaseoStates,
@@ -3124,5 +3125,251 @@ describe("sweepExpiredResults", () => {
     db.run("UPDATE active_sessions SET unread_since = ? WHERE session_id = 's1'", [at(9)]);
     expect(sweepExpiredResults(db, CUTOFF, SWEPT_AT)).toBe(0);
     expect(getRow("s1")).toMatchObject({ unread_since: at(9), done_since: at(5) });
+  });
+});
+
+describe("Antigravity subagent lifecycle and 1h stale lease", () => {
+  test("SubagentObserved late-joins with fallbackParentSessionId, backfills null fields, and does not touch working status on repeat", () => {
+    applyRegistryEvents(db, [start("coord-1", { provider: "agy", at: at(1) })]);
+
+    // Direct parent worker-1 is missing, so fallbackParentSessionId coord-1 wins.
+    expect(
+      applyRegistryEvents(db, [
+        {
+          kind: "SubagentObserved",
+          provider: "agy",
+          sessionId: "helper-1",
+          parentSessionId: "worker-1",
+          fallbackParentSessionId: "coord-1",
+          title: null,
+          project: "dealerboard",
+          transcriptPath: null,
+          model: null,
+          observedAt: at(2),
+        },
+        simple("Activity", "helper-1", { provider: "agy", at: at(2) }),
+      ]),
+    ).toEqual(["applied", "applied"]);
+
+    expect(getRow("helper-1", "agy")).toMatchObject({
+      parent_session_id: "coord-1",
+      status: "working",
+      status_since: at(2),
+      title: null,
+      transcript_path: null,
+      model: null,
+    });
+
+    // Subsequent SubagentObserved backfills null title/model/transcriptPath without resetting status or status_since.
+    expect(
+      applyRegistryEvents(db, [
+        {
+          kind: "SubagentObserved",
+          provider: "agy",
+          sessionId: "helper-1",
+          parentSessionId: "worker-1",
+          fallbackParentSessionId: "coord-1",
+          title: "researcher",
+          project: "dealerboard",
+          transcriptPath: "/tmp/helper-1.jsonl",
+          model: "gemini-3.1-pro",
+          observedAt: at(5),
+        },
+      ]),
+    ).toEqual(["applied"]);
+
+    expect(getRow("helper-1", "agy")).toMatchObject({
+      status: "working",
+      status_since: at(2),
+      title: "researcher",
+      transcript_path: "/tmp/helper-1.jsonl",
+      model: "gemini-3.1-pro",
+    });
+
+    // Repeat identical SubagentObserved is a pure no-op ("ignored", zero SQLite changes).
+    const beforeTotalChanges = (db.query("SELECT total_changes() AS n").get() as { n: number }).n;
+    expect(
+      applyRegistryEvents(db, [
+        {
+          kind: "SubagentObserved",
+          provider: "agy",
+          sessionId: "helper-1",
+          parentSessionId: "worker-1",
+          fallbackParentSessionId: "coord-1",
+          title: "researcher",
+          project: "dealerboard",
+          transcriptPath: "/tmp/helper-1.jsonl",
+          model: "gemini-3.1-pro",
+          observedAt: at(6),
+        },
+      ]),
+    ).toEqual(["ignored"]);
+    const afterTotalChanges = (db.query("SELECT total_changes() AS n").get() as { n: number }).n;
+    expect(afterTotalChanges).toBe(beforeTotalChanges);
+  });
+
+  test("applySubagentStop retains intermediate swarm workers while nested helpers live, handles revival, and cleans up bottom-up", () => {
+    applyRegistryEvents(db, [
+      start("coord", { provider: "agy", at: at(1) }),
+      {
+        kind: "SubagentStart",
+        provider: "agy",
+        sessionId: "worker",
+        parentSessionId: "coord",
+        title: "worker",
+        project: "dealerboard",
+        transcriptPath: "/tmp/worker.jsonl",
+        model: "gemini-3.1-pro",
+        observedAt: at(2),
+      },
+      simple("Activity", "worker", { provider: "agy", at: at(2) }),
+      {
+        kind: "SubagentStart",
+        provider: "agy",
+        sessionId: "helper",
+        parentSessionId: "worker",
+        fallbackParentSessionId: "coord",
+        title: "helper",
+        project: "dealerboard",
+        transcriptPath: "/tmp/helper.jsonl",
+        model: "gemini-3.1-pro",
+        observedAt: at(3),
+      },
+      simple("Activity", "helper", { provider: "agy", at: at(3) }),
+    ]);
+
+    // Worker stops while helper is still running: worker is retained (ended_at set) so helper is NOT cascade-deleted.
+    expect(applyRegistryEvents(db, [simple("SubagentStop", "worker", { provider: "agy", at: at(4) })])).toEqual([
+      "applied",
+    ]);
+    expect(getRow("worker", "agy")).toMatchObject({ status: "idle", ended_at: at(4) });
+    expect(getRow("helper", "agy")).toMatchObject({ status: "working", parent_session_id: "worker" });
+    expect(readProjection(db).sessions[0]).toMatchObject({
+      provider: "agy",
+      sessionId: "coord",
+      status: "working",
+      descendantCount: 2,
+    });
+
+    // If worker wakes up on a board @mention before helper stops, ended_at clears!
+    expect(
+      applyRegistryEvents(db, [
+        {
+          kind: "SubagentObserved",
+          provider: "agy",
+          sessionId: "worker",
+          parentSessionId: "coord",
+          title: "worker",
+          project: "dealerboard",
+          transcriptPath: "/tmp/worker.jsonl",
+          model: "gemini-3.1-pro",
+          observedAt: at(5),
+        },
+        simple("Activity", "worker", { provider: "agy", at: at(5) }),
+      ]),
+    ).toEqual(["applied", "applied"]);
+    expect(getRow("worker", "agy")).toMatchObject({ status: "working", ended_at: null });
+
+    // Worker stops again, then helper stops: both helper and worker are deleted bottom-up!
+    expect(applyRegistryEvents(db, [simple("SubagentStop", "worker", { provider: "agy", at: at(6) })])).toEqual([
+      "applied",
+    ]);
+    expect(applyRegistryEvents(db, [simple("SubagentStop", "helper", { provider: "agy", at: at(7) })])).toEqual([
+      "applied",
+    ]);
+    expect(getRow("helper", "agy")).toBeNull();
+    expect(getRow("worker", "agy")).toBeNull();
+    expect(getRow("coord", "agy")).not.toBeNull();
+  });
+
+  test("pruneStaleSessions applies the 1h zcodeCutoffIso to agy while preserving unviewed results and live view clocks", () => {
+    const T0 = "2026-08-06T00:00:00.000Z";
+    const T_2H_CUTOFF_24H = "2026-08-05T02:00:00.000Z";
+    const T_2H_CUTOFF_1H = "2026-08-06T01:00:00.000Z";
+
+    applyRegistryEvents(db, [
+      start("agy-abandoned", { provider: "agy", at: T0 }),
+      start("agy-unread", { provider: "agy", at: T0 }),
+      simple("Stop", "agy-unread", { provider: "agy", at: T0 }),
+      start("agy-viewed", { provider: "agy", at: T0 }),
+      simple("Stop", "agy-viewed", { provider: "agy", at: T0 }),
+      start("claude-idle", { provider: "claude", at: T0 }),
+    ]);
+    viewSession(db, "agy", "agy-viewed", "2026-08-06T01:30:00.000Z");
+
+    expect(pruneStaleSessions(db, T_2H_CUTOFF_24H, T_2H_CUTOFF_1H)).toBe(1);
+    expect(getRow("agy-abandoned", "agy")).toBeNull();
+    expect(getRow("agy-unread", "agy")).not.toBeNull();
+    expect(getRow("agy-viewed", "agy")).not.toBeNull();
+    expect(getRow("claude-idle", "claude")).not.toBeNull();
+  });
+
+  test("syncPaseoStates backfills model when null on top-level rows without overwriting existing non-null models", () => {
+    applyRegistryEvents(db, [
+      start("agy-1", { provider: "agy", model: null, at: at(1) }),
+      start("claude-1", { provider: "claude", model: "claude-opus-4-6[1m]", at: at(1) }),
+    ]);
+
+    const agyState = {
+      provider: "agy" as const,
+      sessionId: "agy-1",
+      agentId: "paseo-agy-1",
+      requiresAttention: false,
+      isSubagent: false,
+      parentAgentId: null,
+      attentionTimestamp: null,
+      updatedAt: at(2),
+      archivedAt: null,
+      title: "AGY Agent",
+      lastStatus: "running" as const,
+      model: "gemini-3.1-pro-high",
+    };
+    const claudeState = {
+      provider: "claude" as const,
+      sessionId: "claude-1",
+      agentId: "paseo-claude-1",
+      requiresAttention: false,
+      isSubagent: false,
+      parentAgentId: null,
+      attentionTimestamp: null,
+      updatedAt: at(2),
+      archivedAt: null,
+      title: "Claude Agent",
+      lastStatus: "running" as const,
+      model: "opus",
+    };
+
+    expect(syncPaseoStates(db, [agyState, claudeState])).toBeGreaterThan(0);
+    expect(getRow("agy-1", "agy")?.model).toBe("gemini-3.1-pro-high");
+    expect(getRow("claude-1", "claude")?.model).toBe("claude-opus-4-6[1m]");
+
+    // Repeat identical pass is completely idempotent (0 changes).
+    expect(syncPaseoStates(db, [agyState, claudeState])).toBe(0);
+  });
+
+  test("listTitleTargets includes active agy child rows with isSubagent: true alongside top-level rows", () => {
+    applyRegistryEvents(db, [
+      start("agy-root", { provider: "agy", transcriptPath: "/tmp/root.jsonl", at: at(1) }),
+      {
+        kind: "SubagentStart",
+        provider: "agy",
+        sessionId: "agy-child",
+        parentSessionId: "agy-root",
+        title: "researcher",
+        project: "dealerboard",
+        transcriptPath: "/tmp/child.jsonl",
+        model: "gemini-3.1-pro",
+        observedAt: at(2),
+      },
+      start("claude-root", { provider: "claude", at: at(3) }),
+      subStart("claude-child", "claude-root", { provider: "claude", at: at(4) }),
+    ]);
+
+    const targets = listTitleTargets(db);
+    expect(targets.map((t) => ({ provider: t.provider, sessionId: t.sessionId, isSubagent: t.isSubagent }))).toEqual([
+      { provider: "agy", sessionId: "agy-child", isSubagent: true },
+      { provider: "agy", sessionId: "agy-root", isSubagent: false },
+      { provider: "claude", sessionId: "claude-root", isSubagent: false },
+    ]);
   });
 });

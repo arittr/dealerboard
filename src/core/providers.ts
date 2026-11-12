@@ -192,6 +192,167 @@ const GROK_EVENT_NAMES: Readonly<Record<string, string>> = {
   session_end: "SessionEnd",
 };
 
+const readAgyTranscriptPath = (record: Record<string, unknown>): string | null => {
+  for (const alias of SAFE_FIELDS.transcriptPath) {
+    const value = record[alias];
+    if (typeof value === "string" && value.length > 0) {
+      return Array.from(value).length <= MAX_STRING_CODE_POINTS ? value : null;
+    }
+  }
+  return null;
+};
+
+const agyWorkspaceProject = (record: Record<string, unknown>): string | null => {
+  const cwd = firstAllowlistedString(record, SAFE_FIELDS.cwd);
+  if (cwd !== undefined) {
+    return projectFromCwd(cwd);
+  }
+  const workspaces = record["workspacePaths"];
+  if (Array.isArray(workspaces)) {
+    for (const entry of workspaces) {
+      if (typeof entry === "string" && entry.length > 0) {
+        return projectFromCwd(boundString(entry));
+      }
+    }
+  }
+  return null;
+};
+
+const agyModelFrom = (record: Record<string, unknown>): string | null => {
+  const raw = firstAllowlistedString(record, ["modelName", "model_name", "model"]);
+  return raw === undefined || raw === "auto" ? null : raw;
+};
+
+const agyToolNameFrom = (record: Record<string, unknown>): string | undefined => {
+  const toolCall = record["toolCall"];
+  if (isRecord(toolCall)) {
+    return firstAllowlistedString(toolCall, ["name"]);
+  }
+  return firstAllowlistedString(record, SAFE_FIELDS.toolName);
+};
+
+const decodeAgyHook = (record: Record<string, unknown>, now: string): RegistryEvent[] => {
+  const hookName = firstAllowlistedString(record, SAFE_FIELDS.hookEventName);
+  const sessionId = firstAllowlistedString(record, ["conversationId", "conversation_id", ...SAFE_FIELDS.sessionId]);
+  if (hookName === undefined || sessionId === undefined) {
+    return [];
+  }
+  const parentSessionId = firstAllowlistedString(record, ["parentConversationId", "parent_conversation_id"]);
+  const rootSessionId = firstAllowlistedString(record, ["rootConversationId", "root_conversation_id"]);
+  const project = agyWorkspaceProject(record);
+  const transcriptPath = readAgyTranscriptPath(record);
+  const model = agyModelFrom(record);
+
+  if (parentSessionId !== undefined && parentSessionId !== sessionId) {
+    const rawAgentName = firstAllowlistedString(record, ["agentName", "agent_name"]);
+    const title = rawAgentName === undefined || rawAgentName === "self" ? null : rawAgentName;
+    const fallbackParentSessionId =
+      rootSessionId !== undefined && rootSessionId !== parentSessionId && rootSessionId !== sessionId
+        ? rootSessionId
+        : null;
+    switch (hookName) {
+      case "SessionStart":
+        return [
+          {
+            kind: "SubagentStart",
+            provider: "agy",
+            sessionId,
+            parentSessionId,
+            fallbackParentSessionId,
+            title,
+            project,
+            transcriptPath,
+            model,
+            observedAt: now,
+          },
+        ];
+      case "PreInvocation":
+        return [
+          {
+            kind: "SubagentObserved",
+            provider: "agy",
+            sessionId,
+            parentSessionId,
+            fallbackParentSessionId,
+            title,
+            project,
+            transcriptPath,
+            model,
+            observedAt: now,
+          },
+          statusEvent("Activity", "agy", sessionId, now),
+        ];
+      case "PreToolUse":
+        return agyToolNameFrom(record) === "ask_question"
+          ? [statusEvent("Attention", "agy", sessionId, now)]
+          : [statusEvent("Activity", "agy", sessionId, now)];
+      case "PostToolUse":
+        return [statusEvent("Activity", "agy", sessionId, now)];
+      case "Stop":
+        return firstAllowlistedBoolean(record, ["fullyIdle", "fully_idle"]) === false
+          ? [statusEvent("Activity", "agy", sessionId, now)]
+          : [statusEvent("SubagentStop", "agy", sessionId, now)];
+      default:
+        return [];
+    }
+  }
+
+  switch (hookName) {
+    case "SessionStart":
+      return [
+        {
+          kind: "SessionStart",
+          provider: "agy",
+          sessionId,
+          title: null,
+          project,
+          ghosttyTerminalId: null,
+          transcriptPath,
+          model,
+          observedAt: now,
+        },
+      ];
+    case "PreInvocation":
+      return [
+        {
+          kind: "SessionObserved",
+          provider: "agy",
+          sessionId,
+          title: null,
+          project,
+          transcriptPath,
+          model,
+          observedAt: now,
+        },
+        statusEvent("Activity", "agy", sessionId, now),
+      ];
+    case "PreToolUse":
+      return agyToolNameFrom(record) === "ask_question"
+        ? [statusEvent("Attention", "agy", sessionId, now)]
+        : [statusEvent("Activity", "agy", sessionId, now)];
+    case "PostToolUse":
+      return [statusEvent("Activity", "agy", sessionId, now)];
+    case "Stop": {
+      const reason = firstAllowlistedString(record, ["terminationReason", "termination_reason"]);
+      if (reason === "ERROR") {
+        return [
+          statusEvent("BackgroundWorkCleared", "agy", sessionId, now),
+          statusEvent("StopFailure", "agy", sessionId, now),
+        ];
+      }
+      if (firstAllowlistedBoolean(record, ["fullyIdle", "fully_idle"]) === false) {
+        return [
+          statusEvent("Activity", "agy", sessionId, now),
+          statusEvent("BackgroundWorkStarted", "agy", sessionId, now),
+        ];
+      }
+      return [statusEvent("BackgroundWorkCleared", "agy", sessionId, now), statusEvent("Stop", "agy", sessionId, now)];
+    }
+    default:
+      return [];
+  }
+};
+
 /**
  * Decode one parsed native hook payload into zero or more normalized events.
  * Unknown hook names and invalid payloads return an empty sequence; nothing
@@ -208,6 +369,9 @@ const GROK_EVENT_NAMES: Readonly<Record<string, string>> = {
 export const decodeNativeHook = (provider: Provider, value: unknown, now: string): RegistryEvent[] => {
   if (!isRecord(value)) {
     return [];
+  }
+  if (provider === "agy") {
+    return decodeAgyHook(value, now);
   }
   // Codex Desktop's hidden ambient-suggestion threads declare no transcript;
   // the drop is codex's contract. Other providers never send an explicit

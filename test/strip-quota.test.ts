@@ -319,12 +319,12 @@ describe("reduceQuotaRead", () => {
     expect(panel?.windows).toEqual([]);
   });
 
-  test("panels follow the contract provider order across all five providers", () => {
+  test("panels follow the contract provider order across all six providers", () => {
     const panels = reduceQuotaRead(
-      read({ qwen: quota(), zai: quota(), kimi: quota(), codex: quota(), claude: quota() }),
+      read({ agy: quota(), qwen: quota(), zai: quota(), kimi: quota(), codex: quota(), claude: quota() }),
       NOW,
     );
-    expect(panels.map((panel) => panel.provider)).toEqual(["claude", "codex", "kimi", "zai", "qwen"]);
+    expect(panels.map((panel) => panel.provider)).toEqual(["claude", "codex", "kimi", "zai", "qwen", "agy"]);
   });
 });
 

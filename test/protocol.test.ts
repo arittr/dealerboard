@@ -514,7 +514,7 @@ describe("parseSessionSnapshot", () => {
     expect(() => parseSessionSnapshot({ ...valid, health: "ok" as unknown as object })).toThrow();
   });
 
-  test.each(["pi", "omp", "zcode", "deepseek", "grok", "qwen", "evener"] as const)(
+  test.each(["pi", "omp", "zcode", "deepseek", "grok", "qwen", "evener", "agy"] as const)(
     "accepts provider %s",
     (provider) => {
       const result = parseSessionSnapshot(withSession({ provider, ghosttyTerminalId: null }));

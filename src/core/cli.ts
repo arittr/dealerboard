@@ -215,6 +215,7 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 
 const runEvent = async (args: readonly string[], deps: ResolvedDependencies): Promise<number> => {
   const providerArg = args[0];
+  const emitAgyHookResult = providerArg === "agy";
   const report = (record: Omit<DiagnosticRecord, "timestamp" | "component">): void => {
     try {
       deps.diagnostics({ timestamp: deps.now(), component: DIAGNOSTIC_COMPONENT, ...record });
@@ -224,122 +225,134 @@ const runEvent = async (args: readonly string[], deps: ResolvedDependencies): Pr
   };
 
   try {
-    if (!isProvider(providerArg)) {
-      report({
-        code: "unsupported_provider",
-        ...(providerArg !== undefined ? { provider: boundString(providerArg) } : {}),
-      });
-      return 0;
-    }
-    if (args.length !== 1) {
-      report({ code: "invalid_input", provider: providerArg });
-      return 0;
-    }
-
-    const input = await readBoundedStdin(deps.stdin, MAX_STDIN_BYTES);
-    if (input === null) {
-      // Over the cap is distinct from malformed input: a provider that sends a
-      // large tool payload (a file write or patch) must be able to bound the
-      // failure without it looking like an unparseable event.
-      report({ code: "payload_too_large", provider: providerArg });
-      return 0;
-    }
-    let payload: unknown;
     try {
-      payload = JSON.parse(new TextDecoder().decode(input));
+      if (!isProvider(providerArg)) {
+        report({
+          code: "unsupported_provider",
+          ...(providerArg !== undefined ? { provider: boundString(providerArg) } : {}),
+        });
+        return 0;
+      }
+      if (args.length !== 1) {
+        report({ code: "invalid_input", provider: providerArg });
+        return 0;
+      }
+
+      const input = await readBoundedStdin(deps.stdin, MAX_STDIN_BYTES);
+      if (input === null) {
+        // Over the cap is distinct from malformed input: a provider that sends a
+        // large tool payload (a file write or patch) must be able to bound the
+        // failure without it looking like an unparseable event.
+        report({ code: "payload_too_large", provider: providerArg });
+        return 0;
+      }
+      let payload: unknown;
+      try {
+        payload = JSON.parse(new TextDecoder().decode(input));
+      } catch {
+        report({ code: "invalid_input", provider: providerArg });
+        return 0;
+      }
+      if (!isRecord(payload)) {
+        report({ code: "invalid_input", provider: providerArg });
+        return 0;
+      }
+
+      const events = decodeNativeHook(providerArg, payload, deps.now());
+      if (events.length === 0) {
+        return 0;
+      }
+      // Origin evidence is spawn-time state of the hook helper's environment:
+      // stamp it on every membership event before any per-provider rewrite.
+      const origin = detectOrigin(deps.environment);
+      let eventsToApply: RegistryEvent[] = events.map((event) =>
+        event.kind === "SessionStart" || event.kind === "SessionObserved" ? { ...event, origin } : event,
+      );
+      // Every decoded event carries the same payload's session identity; the
+      // first one is already bounded by the decoder.
+      const sessionId = events[0]?.sessionId;
+
+      let db: ReturnType<typeof openRegistryDatabase>;
+      try {
+        db = deps.openDatabase(deps.paths.database, "readwrite");
+      } catch (error) {
+        report({
+          code:
+            error instanceof UnsupportedSchemaVersion
+              ? "unsupported_schema"
+              : isMissingDatabase(error)
+                ? "missing_database"
+                : "internal_error",
+          provider: providerArg,
+          ...(sessionId !== undefined ? { sessionId } : {}),
+        });
+        return 0;
+      }
+
+      try {
+        const start = eventsToApply[0];
+        if (providerArg === "claude" && start?.kind === "SessionStart") {
+          let terminalId: string | null = null;
+          try {
+            terminalId = await deps.discoverClaudeGhosttyTerminal({
+              termProgram: deps.environment["TERM_PROGRAM"],
+              tmux: deps.environment["TMUX"],
+              parentPid: deps.parentPid,
+            });
+          } catch {
+            terminalId = null;
+          }
+          if (terminalId === null) {
+            report({ code: "claude_terminal_unbound", provider: providerArg, sessionId: start.sessionId });
+          }
+          // The spread preserves the origin stamped above.
+          eventsToApply = [{ ...start, ghosttyTerminalId: terminalId }];
+        }
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            deps.applyEvents(db, eventsToApply);
+            return 0;
+          } catch (error) {
+            if (!isSqliteContention(error)) {
+              report({
+                code: "internal_error",
+                provider: providerArg,
+                ...(sessionId !== undefined ? { sessionId } : {}),
+              });
+              return 0;
+            }
+            if (attempt === 1) {
+              report({
+                code: "sqlite_busy",
+                provider: providerArg,
+                ...(sessionId !== undefined ? { sessionId } : {}),
+              });
+              return 0;
+            }
+            await deps.delay(RETRY_DELAY_MS);
+          }
+        }
+      } finally {
+        db.close();
+      }
     } catch {
-      report({ code: "invalid_input", provider: providerArg });
-      return 0;
-    }
-    if (!isRecord(payload)) {
-      report({ code: "invalid_input", provider: providerArg });
-      return 0;
-    }
-
-    const events = decodeNativeHook(providerArg, payload, deps.now());
-    if (events.length === 0) {
-      return 0;
-    }
-    // Origin evidence is spawn-time state of the hook helper's environment:
-    // stamp it on every membership event before any per-provider rewrite.
-    const origin = detectOrigin(deps.environment);
-    let eventsToApply: RegistryEvent[] = events.map((event) =>
-      event.kind === "SessionStart" || event.kind === "SessionObserved" ? { ...event, origin } : event,
-    );
-    // Every decoded event carries the same payload's session identity; the
-    // first one is already bounded by the decoder.
-    const sessionId = events[0]?.sessionId;
-
-    let db: ReturnType<typeof openRegistryDatabase>;
-    try {
-      db = deps.openDatabase(deps.paths.database, "readwrite");
-    } catch (error) {
       report({
-        code:
-          error instanceof UnsupportedSchemaVersion
-            ? "unsupported_schema"
-            : isMissingDatabase(error)
-              ? "missing_database"
-              : "internal_error",
-        provider: providerArg,
-        ...(sessionId !== undefined ? { sessionId } : {}),
+        code: "internal_error",
+        ...(isProvider(providerArg) ? { provider: providerArg } : {}),
       });
-      return 0;
     }
-
-    try {
-      const start = eventsToApply[0];
-      if (providerArg === "claude" && start?.kind === "SessionStart") {
-        let terminalId: string | null = null;
-        try {
-          terminalId = await deps.discoverClaudeGhosttyTerminal({
-            termProgram: deps.environment["TERM_PROGRAM"],
-            tmux: deps.environment["TMUX"],
-            parentPid: deps.parentPid,
-          });
-        } catch {
-          terminalId = null;
-        }
-        if (terminalId === null) {
-          report({ code: "claude_terminal_unbound", provider: providerArg, sessionId: start.sessionId });
-        }
-        // The spread preserves the origin stamped above.
-        eventsToApply = [{ ...start, ghosttyTerminalId: terminalId }];
+    return 0;
+  } finally {
+    // Antigravity (`agy`) parses hook stdout as HookResult JSON and treats empty
+    // stdout as malformed JSON; observe-only hooks must emit `{}` on every exit.
+    if (emitAgyHookResult) {
+      try {
+        deps.stdout("{}\n");
+      } catch {
+        // Broken pipe must never break the fail-open event path.
       }
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          deps.applyEvents(db, eventsToApply);
-          return 0;
-        } catch (error) {
-          if (!isSqliteContention(error)) {
-            report({
-              code: "internal_error",
-              provider: providerArg,
-              ...(sessionId !== undefined ? { sessionId } : {}),
-            });
-            return 0;
-          }
-          if (attempt === 1) {
-            report({
-              code: "sqlite_busy",
-              provider: providerArg,
-              ...(sessionId !== undefined ? { sessionId } : {}),
-            });
-            return 0;
-          }
-          await deps.delay(RETRY_DELAY_MS);
-        }
-      }
-    } finally {
-      db.close();
     }
-  } catch {
-    report({
-      code: "internal_error",
-      ...(isProvider(providerArg) ? { provider: providerArg } : {}),
-    });
   }
-  return 0;
 };
 
 const runInit = (args: readonly string[], deps: ResolvedDependencies): number => {
@@ -546,6 +559,7 @@ const resolveDependencies = (dependencies: CliDependencies): ResolvedDependencie
       codexDatabasePath: join(daemonPaths.home, ".codex/state_5.sqlite"),
       kimiIndexPath: join(daemonPaths.home, ".kimi-code/session_index.jsonl"),
       zcodeDatabasePath: join(zcodeRoot, "cli/db/db.sqlite"),
+      agyDatabasePath: join(daemonPaths.home, ".gemini/antigravity-cli/conversation_summaries.db"),
       grokSessionsRoot: join(grokRoot, "sessions"),
     }).resolve;
     const loadPaseoAgentStates = createPaseoAgentStateLoader();
@@ -600,6 +614,8 @@ const resolveDependencies = (dependencies: CliDependencies): ResolvedDependencie
       const createCollector = dependencies.createQuotaCollector ?? createQuotaCollector;
       const quotaCollector = createCollector({
         quotaSnapshotPath: daemonPaths.quotaSnapshot,
+        home: daemonPaths.home,
+        environment,
         diagnostics,
       });
       quotaCollector.start();

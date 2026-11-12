@@ -1,0 +1,6 @@
+{
+  "name": "dealerboard",
+  "version": "1.0.0",
+  "description": "Managed Dealerboard lifecycle hooks for Antigravity",
+  "keywords": ["dealerboard", "x-dealerboard-managed-v1"]
+}

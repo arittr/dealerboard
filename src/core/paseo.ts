@@ -58,6 +58,7 @@ const PROVIDER_ALIASES: ReadonlyMap<string, Provider> = new Map<string, Provider
   ["qwen-code", "qwen"],
   ["claude-work", "claude"],
   ["codex-second", "codex"],
+  ["antigravity", "agy"],
 ]);
 
 /** The canonical registry key a record's provider names, or null when it names none. */
@@ -87,6 +88,8 @@ export type PaseoAgentState = {
   title: string | null;
   /** Paseo's persisted lifecycle (`lastStatus`), or null when absent or unrecognized. */
   lastStatus: PaseoAgentStatus | null;
+  /** Concrete runtime model id (`runtimeInfo.model`), or null when absent/auto/default. */
+  model: string | null;
 };
 
 export type PaseoFileStat = { mtimeMs: number; size: number };
@@ -122,14 +125,54 @@ const isoTimestampFrom = (value: unknown): string | null => {
   return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 };
 
-/** The provider-native session id at `container`.sessionId, or null when absent. */
+const unwrapSessionId = (raw: string): string | null => {
+  if (!raw.startsWith("plugin:")) {
+    return raw.length > 0 ? boundString(raw) : null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw.slice("plugin:".length));
+    if (!isRecord(parsed) || !isRecord(parsed["data"])) {
+      return null;
+    }
+    const conversationId = parsed["data"]["conversationId"];
+    return typeof conversationId === "string" && conversationId.length > 0 ? boundString(conversationId) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The provider-native session id at `container`.sessionId (unwrapping plugin:{...}), or null when absent. */
 const sessionIdFrom = (value: Record<string, unknown>, container: string): string | null => {
   const nested = value[container];
   if (!isRecord(nested)) {
     return null;
   }
   const sessionId = nested["sessionId"];
-  return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : null;
+  if (typeof sessionId === "string" && sessionId.length > 0) {
+    return unwrapSessionId(sessionId);
+  }
+  if (container === "persistence" && isRecord(nested["metadata"])) {
+    const pluginPersistence = nested["metadata"]["pluginProviderPersistence"];
+    if (isRecord(pluginPersistence) && isRecord(pluginPersistence["data"])) {
+      const conversationId = pluginPersistence["data"]["conversationId"];
+      if (typeof conversationId === "string" && conversationId.length > 0) {
+        return boundString(conversationId);
+      }
+    }
+  }
+  return null;
+};
+
+const modelFromRuntime = (value: Record<string, unknown>): string | null => {
+  const runtime = value["runtimeInfo"];
+  if (!isRecord(runtime)) {
+    return null;
+  }
+  const model = runtime["model"];
+  if (typeof model !== "string" || model.length === 0 || model === "auto" || model === "default") {
+    return null;
+  }
+  return boundString(model);
 };
 
 const PASEO_AGENT_STATUSES: ReadonlySet<string> = new Set(["initializing", "idle", "running", "error", "closed"]);
@@ -219,6 +262,7 @@ const parseAgentRecord = (value: unknown): PaseoAgentState | null => {
     archivedAt: isoTimestampFrom(value["archivedAt"]),
     title: titleFrom(value),
     lastStatus: lastStatusFrom(value["lastStatus"]),
+    model: modelFromRuntime(value),
   };
 };
 

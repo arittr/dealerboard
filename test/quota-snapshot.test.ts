@@ -133,6 +133,7 @@ describe("parseQuotaSnapshot", () => {
       { kimi: { ...claudeQuota(), accounts: [claude] } },
       { zai: { ...claudeQuota(), accounts: [codex] } },
       { qwen: { ...claudeQuota(), accounts: [claude] } },
+      { agy: { ...claudeQuota(), accounts: [claude] } },
     ];
     for (const providers of badProviders) {
       expect(() => parseQuotaSnapshot({ schemaVersion: 3, providers })).toThrow("account");
@@ -237,14 +238,15 @@ describe("parseQuotaSnapshot", () => {
     expect(Object.keys(parsed.providers)).toEqual(["claude"]);
   });
 
-  test("parses the kimi, zai, and qwen provider keys", () => {
+  test("parses the kimi, zai, qwen, and agy provider keys", () => {
     const parsed = parseQuotaSnapshot({
       schemaVersion: 3,
-      providers: { kimi: claudeQuota(), zai: claudeQuota(), qwen: claudeQuota() },
+      providers: { kimi: claudeQuota(), zai: claudeQuota(), qwen: claudeQuota(), agy: claudeQuota() },
     });
     expect(parsed.providers["kimi"]).toEqual(claudeQuota());
     expect(parsed.providers["zai"]).toEqual(claudeQuota());
     expect(parsed.providers["qwen"]).toEqual(claudeQuota());
+    expect(parsed.providers["agy"]).toEqual(claudeQuota());
   });
 
   test("rejects a non-object, a wrong schemaVersion, and a non-object providers", () => {

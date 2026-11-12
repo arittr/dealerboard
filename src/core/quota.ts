@@ -105,6 +105,10 @@ export type QuotaScheduler = (tick: () => void, intervalMs: number) => () => voi
 
 export type QuotaCollectorDependencies = {
   quotaSnapshotPath: string;
+  /** Defaults to homedir(); injected by cli.ts from daemonPaths.home. */
+  home?: string;
+  /** Defaults to Bun.env; injected by cli.ts from process.env. */
+  environment?: Readonly<Record<string, string | undefined>>;
   /** Defaults to codexbarWidgetSnapshotPath(); tests point at a temp file. */
   widgetSnapshotPath?: string;
   exec?: QuotaExec;
@@ -162,13 +166,37 @@ const defaultReadFile = async (path: string): Promise<string | null> => {
   }
 };
 
-/** CodexBar's provider key matches the contract key except for qwen (Alibaba Token Plan). */
+/** CodexBar's provider key matches the contract key except for qwen and agy. */
 export const CODEXBAR_PROVIDER_ARGS: Record<QuotaProviderKey, string> = {
   claude: "claude",
   codex: "codex",
   kimi: "kimi",
   zai: "zai",
   qwen: "alibabatokenplan",
+  agy: "antigravity",
+};
+
+/**
+ * Prepend common user/Homebrew binary directories (`~/.local/bin`,
+ * `/opt/homebrew/bin`, `/usr/local/bin`) without duplicating existing entries so
+ * CodexBar's Antigravity CLI probe can locate `agy` under `launchd`'s minimal PATH.
+ */
+export const buildQuotaExecPath = (
+  home: string = homedir(),
+  currentPath: string | undefined = Bun.env["PATH"],
+): string => {
+  const base =
+    currentPath && currentPath.length > 0 ? currentPath.split(":") : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const prepended = [join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const entry of [...prepended, ...base]) {
+    if (entry.length > 0 && !seen.has(entry)) {
+      seen.add(entry);
+      ordered.push(entry);
+    }
+  }
+  return ordered.join(":");
 };
 
 const codexbarArgs = (provider: QuotaProviderKey): string[] => [
@@ -183,19 +211,27 @@ const codexbarArgs = (provider: QuotaProviderKey): string[] => [
 ];
 
 const spawnExec =
-  (binaryPath: string): QuotaExec =>
+  (
+    binaryPath: string,
+    home: string = homedir(),
+    environment: Readonly<Record<string, string | undefined>> = Bun.env,
+  ): QuotaExec =>
   async (args, timeoutMs) => {
     try {
-      const process = Bun.spawn([binaryPath, ...args], { stdout: "pipe", stderr: "ignore" });
+      const spawned = Bun.spawn([binaryPath, ...args], {
+        stdout: "pipe",
+        stderr: "ignore",
+        env: { ...environment, PATH: buildQuotaExecPath(home, environment["PATH"]) },
+      });
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
-        process.kill();
+        spawned.kill();
       }, timeoutMs);
       try {
-        const stream = process.stdout;
+        const stream = spawned.stdout;
         const stdout = stream === null ? "" : await new Response(stream).text();
-        const exitCode = await process.exited;
+        const exitCode = await spawned.exited;
         return { exitCode, stdout, timedOut };
       } finally {
         clearTimeout(timer);
@@ -211,6 +247,8 @@ const defaultSchedule: QuotaScheduler = (tick, intervalMs) => {
 };
 
 export const createQuotaCollector = (dependencies: QuotaCollectorDependencies): QuotaCollector => {
+  const home = dependencies.home ?? homedir();
+  const environment = dependencies.environment ?? Bun.env;
   const fileExists = dependencies.fileExists ?? ((path: string): boolean => existsSync(path));
   const readFile = dependencies.readFile ?? defaultReadFile;
   const now = dependencies.now ?? (() => new Date().toISOString());
@@ -310,7 +348,7 @@ export const createQuotaCollector = (dependencies: QuotaCollectorDependencies): 
       return dependencies.exec;
     }
     const binaryPath = CODEXBAR_BINARY_CANDIDATES.find((path) => fileExists(path));
-    return binaryPath === undefined ? null : spawnExec(binaryPath);
+    return binaryPath === undefined ? null : spawnExec(binaryPath, home, environment);
   };
 
   // Resolved per pass so installing or removing claude-swap never needs a
@@ -320,8 +358,8 @@ export const createQuotaCollector = (dependencies: QuotaCollectorDependencies): 
     if (dependencies.claudeSwapExec !== undefined) {
       return dependencies.claudeSwapExec;
     }
-    const binaryPath = claudeSwapBinaryCandidates(homedir()).find((path) => fileExists(path));
-    return binaryPath === undefined ? null : spawnExec(binaryPath);
+    const binaryPath = claudeSwapBinaryCandidates(home).find((path) => fileExists(path));
+    return binaryPath === undefined ? null : spawnExec(binaryPath, home, environment);
   };
 
   /** Pure read — pollNow commits the retention state, never this function. */
