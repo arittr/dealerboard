@@ -18,6 +18,7 @@ describe("modelLabel", () => {
     expect(modelLabel("zai/glm-5.3", 10)).toBe("glm-5.3");
     expect(modelLabel("openai/o3", 10)).toBe("o3");
     expect(modelLabel("grok-4.6", 10)).toBe("4.6");
+    expect(modelLabel("gemini-3.1-pro", 10)).toBe("3.1-pro");
   });
 
   test("keeps an unprefixed id", () => {
@@ -53,6 +54,7 @@ describe("PROVIDER_LETTERS", () => {
       grok: "G",
       qwen: "Q",
       evener: "E",
+      agy: "A",
     });
   });
 });

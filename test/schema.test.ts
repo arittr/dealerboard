@@ -122,7 +122,7 @@ describe("initializeDatabase", () => {
     initializeDatabase(paths);
     const db = openRegistryDatabase(paths.database, "readwrite");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
     } finally {
@@ -170,7 +170,7 @@ describe("initializeDatabase", () => {
     const verify = openRegistryDatabase(paths.database, "readwrite");
     try {
       expect(countSessions(verify)).toBe(1);
-      expect(verify.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(verify.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(verify.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     } finally {
       verify.close();
@@ -186,7 +186,7 @@ describe("initializeDatabase", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db
           .query(
@@ -577,7 +577,7 @@ describe("schema v5", () => {
       expect(() => insertFull(db, "zcode", "orphan", "missing-parent", null)).toThrow();
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const version = db.query("PRAGMA user_version").get() as { user_version: number };
-      expect(version.user_version).toBe(17);
+      expect(version.user_version).toBe(18);
     } finally {
       db.close();
     }
@@ -695,7 +695,7 @@ describe("schema v7/v8", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(countSessions(db)).toBe(2);
       expect(
         db
@@ -747,7 +747,7 @@ describe("schema v7/v8", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(countSessions(db)).toBe(2);
       expect(
         db
@@ -799,7 +799,7 @@ describe("schema v7/v8", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       const columns = db.query("SELECT name FROM pragma_table_info('active_sessions')").all() as Array<{
         name: string;
       }>;
@@ -849,7 +849,7 @@ describe("schema v7/v8", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(db.query("SELECT model FROM active_sessions WHERE session_id = 'root'").get()).toEqual({ model: "k3" });
     } finally {
       db.close();
@@ -862,7 +862,7 @@ describe("schema v7/v8", () => {
 
     const db = openRegistryDatabase(paths.database, "readwrite");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       // A fresh database must not skip the v6 model migration on its way to
       // v9: every feature's columns exist on every migration path.
       const columns = db.query("SELECT name FROM pragma_table_info('active_sessions')").all() as Array<{
@@ -951,7 +951,7 @@ describe("schema v6", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       // Every seeded pre-v6 value must survive verbatim; model is NULL on both.
       expect(
         db
@@ -1012,7 +1012,7 @@ describe("schema v6", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(countSessions(db)).toBe(2);
     } finally {
       db.close();
@@ -1058,7 +1058,7 @@ describe("schema v9", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(countSessions(db)).toBe(2);
       // acked_at lands null on existing rows; everything else is untouched.
       expect(db.query("SELECT acked_at FROM active_sessions ORDER BY session_id").all()).toEqual([
@@ -1099,7 +1099,7 @@ describe("schema v11", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db
           .query(
@@ -1169,7 +1169,7 @@ describe("schema v11", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       const names = (
         db.query("SELECT name FROM pragma_table_info('active_sessions')").all() as Array<{ name: string }>
       ).map((column) => column.name);
@@ -1271,7 +1271,7 @@ describe("schema v10 rebuild", () => {
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
       const version = db.query("PRAGMA user_version").get() as { user_version: number };
-      expect(version.user_version).toBe(17);
+      expect(version.user_version).toBe(18);
       const rows = db.query("SELECT * FROM active_sessions ORDER BY session_id ASC").all() as Array<
         Record<string, unknown>
       >;
@@ -1386,7 +1386,7 @@ describe("schema v10 rebuild", () => {
     initializeDatabase(paths);
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(17);
+      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(18);
     } finally {
       db.close();
     }
@@ -1399,7 +1399,7 @@ describe("schema v10 rebuild", () => {
     initializeDatabase(paths);
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(17);
+      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(18);
       const ddl = db.query("SELECT sql FROM sqlite_master WHERE name = 'active_sessions'").get() as { sql: string };
       expect(ddl.sql).toContain("'grok'");
       expect(ddl.sql).toContain("'qwen'");
@@ -1427,7 +1427,7 @@ describe("schema v10 rebuild", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(17);
+      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(18);
       expect(countSessions(db)).toBe(2);
       const ddl = db.query("SELECT sql FROM sqlite_master WHERE name = 'active_sessions'").get() as { sql: string };
       expect(ddl.sql).toContain("'qwen'");
@@ -1455,7 +1455,7 @@ describe("schema v10 rebuild", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(17);
+      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(18);
       expect(
         db.query("SELECT provider, logical_slot FROM active_sessions WHERE session_id = 'kept-v12'").get(),
       ).toEqual({
@@ -1491,7 +1491,7 @@ describe("schema v10 rebuild", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(db.query("SELECT provider, done_since FROM active_sessions WHERE session_id = ?").get("kept-v14")).toEqual(
         {
           provider: "claude",
@@ -1509,7 +1509,7 @@ describe("schema v10 rebuild", () => {
     initializeDatabase(paths);
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       const names = (
         db.query("SELECT name FROM pragma_table_info('active_sessions')").all() as Array<{ name: string }>
       ).map((column) => column.name);
@@ -1539,7 +1539,7 @@ describe("schema v10 rebuild", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db.query("SELECT provider, activity_line FROM active_sessions WHERE session_id = ?").get("legacy-activity"),
       ).toEqual({ provider: "claude", activity_line: null });
@@ -1599,7 +1599,7 @@ describe("schema v16 rebuild", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db
           .query(
@@ -1639,7 +1639,7 @@ describe("schema v17 retention columns", () => {
     initializeDatabase(paths);
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       const names = (
         db.query("SELECT name FROM pragma_table_info('active_sessions')").all() as Array<{ name: string }>
       ).map((column) => column.name);
@@ -1669,7 +1669,7 @@ describe("schema v17 retention columns", () => {
 
     const db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db.query("SELECT provider, viewed_since, ended_at FROM active_sessions WHERE session_id = ?").get("kept-v16"),
       ).toEqual({ provider: "claude", viewed_since: null, ended_at: null });
@@ -1695,7 +1695,7 @@ describe("schema v17 retention columns", () => {
     initializeDatabase(paths);
     let db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db.query("SELECT viewed_since, ended_at FROM active_sessions WHERE session_id = 'partial-a'").get(),
       ).toEqual({ viewed_since: null, ended_at: null });
@@ -1723,10 +1723,88 @@ describe("schema v17 retention columns", () => {
     initializeDatabase(paths);
     db = openRegistryDatabase(paths.database, "readonly");
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 17 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
       expect(
         db.query("SELECT viewed_since, ended_at FROM active_sessions WHERE session_id = 'partial-b'").get(),
       ).toEqual({ viewed_since: null, ended_at: null });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("schema v18 agy provider migration", () => {
+  test("migrates a v17 database to v18 preserving viewed_since and ended_at and accepting agy", () => {
+    const paths = resolveAppPaths(tempHome);
+    mkdirSync(paths.root, { recursive: true });
+    const seed = new Database(paths.database, { create: true, readwrite: true });
+    try {
+      seed.exec(`
+        CREATE TABLE active_sessions (
+          provider TEXT NOT NULL CHECK (provider IN ('claude', 'codex', 'kimi', 'pi', 'omp', 'zcode', 'deepseek', 'grok', 'qwen', 'evener')),
+          session_id TEXT NOT NULL CHECK (length(session_id) BETWEEN 1 AND 256),
+          parent_session_id TEXT CHECK (parent_session_id IS NULL OR length(parent_session_id) BETWEEN 1 AND 256),
+          status TEXT NOT NULL CHECK (status IN ('idle', 'working', 'waiting', 'error')),
+          title TEXT CHECK (title IS NULL OR length(title) <= 256),
+          project TEXT CHECK (project IS NULL OR length(project) <= 256),
+          logical_slot INTEGER,
+          opened_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          ghostty_terminal_id TEXT CHECK (ghostty_terminal_id IS NULL OR (provider = 'claude' AND parent_session_id IS NULL AND length(ghostty_terminal_id) BETWEEN 1 AND 256)),
+          background_outstanding INTEGER NOT NULL DEFAULT 0 CHECK (background_outstanding IN (0, 1)),
+          transcript_path TEXT CHECK (transcript_path IS NULL OR length(transcript_path) BETWEEN 1 AND 256),
+          model TEXT CHECK (model IS NULL OR length(model) BETWEEN 1 AND 256),
+          origin_kind TEXT CHECK (origin_kind IS NULL OR origin_kind IN ('paseo', 'terminal', 'roborev')),
+          origin_ref TEXT CHECK (origin_ref IS NULL OR length(origin_ref) BETWEEN 1 AND 256),
+          origin_subagent INTEGER NOT NULL DEFAULT 0 CHECK (origin_subagent IN (0, 1)),
+          unread_since TEXT,
+          acked_at TEXT,
+          status_since TEXT,
+          origin_parent_ref TEXT CHECK (origin_parent_ref IS NULL OR length(origin_parent_ref) BETWEEN 1 AND 256),
+          activity_line TEXT CHECK (activity_line IS NULL OR length(activity_line) BETWEEN 1 AND 64),
+          done_since TEXT,
+          viewed_since TEXT,
+          ended_at TEXT,
+          PRIMARY KEY (provider, session_id),
+          FOREIGN KEY (provider, parent_session_id) REFERENCES active_sessions(provider, session_id) ON DELETE CASCADE,
+          CHECK ((parent_session_id IS NULL AND logical_slot IS NOT NULL AND logical_slot > 0) OR (parent_session_id IS NOT NULL AND logical_slot IS NULL))
+        ) WITHOUT ROWID;
+        CREATE UNIQUE INDEX active_sessions_unique_slot ON active_sessions(logical_slot) WHERE logical_slot IS NOT NULL;
+        INSERT INTO active_sessions (
+          provider, session_id, parent_session_id, status, title, project, logical_slot,
+          opened_at, updated_at, viewed_since, ended_at, done_since
+        ) VALUES (
+          'claude', 'c-v17', NULL, 'idle', 'Kept', 'proj', 1,
+          '2026-11-11T00:00:00.000Z', '2026-11-11T00:01:00.000Z',
+          '2026-11-11T00:02:00.000Z', '2026-11-11T00:03:00.000Z', '2026-11-11T00:01:00.000Z'
+        );
+        PRAGMA user_version = 17;
+      `);
+    } finally {
+      seed.close();
+    }
+
+    initializeDatabase(paths);
+    const db = openRegistryDatabase(paths.database, "readwrite");
+    try {
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
+      const kept = db
+        .query("SELECT viewed_since, ended_at FROM active_sessions WHERE provider = 'claude' AND session_id = 'c-v17'")
+        .get() as { viewed_since: string | null; ended_at: string | null };
+      expect(kept).toEqual({
+        viewed_since: "2026-11-11T00:02:00.000Z",
+        ended_at: "2026-11-11T00:03:00.000Z",
+      });
+      db.run(
+        `INSERT INTO active_sessions (provider, session_id, parent_session_id, status, logical_slot, opened_at, updated_at)
+         VALUES ('agy', 'agy-1', NULL, 'working', 2, '2026-11-11T00:00:00.000Z', '2026-11-11T00:00:00.000Z')`,
+      );
+      expect(() =>
+        db.run(
+          `INSERT INTO active_sessions (provider, session_id, parent_session_id, status, logical_slot, opened_at, updated_at, ghostty_terminal_id)
+           VALUES ('agy', 'agy-bad', NULL, 'working', 3, '2026-11-11T00:00:00.000Z', '2026-11-11T00:00:00.000Z', 'term-1')`,
+        ),
+      ).toThrow();
     } finally {
       db.close();
     }

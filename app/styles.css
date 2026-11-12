@@ -584,6 +584,9 @@ body[data-fullscreen] #return-band {
 .chip[data-provider="evener"] {
   color: #a3e635;
 }
+.chip[data-provider="agy"] {
+  color: #818cf8;
+}
 
 .unread-dot {
   /* Chip-corner badge: -6px offsets, 18px disc, 3px card-colored ring. */

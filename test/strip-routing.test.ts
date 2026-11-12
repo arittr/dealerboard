@@ -83,8 +83,15 @@ describe("routeForSession", () => {
     ).toEqual({ kind: "paseo", agentId: "agent-42" });
   });
 
+  test("a paseo origin wins over agy flash routing", () => {
+    expect(routeForSession(session({ provider: "agy", originKind: "paseo", originRef: "ag-agy" }))).toEqual({
+      kind: "paseo",
+      agentId: "ag-agy",
+    });
+  });
+
   test("providers without an activation binding flash", () => {
-    for (const provider of ["pi", "omp", "zcode", "deepseek", "grok", "qwen"] as const) {
+    for (const provider of ["pi", "omp", "zcode", "deepseek", "grok", "qwen", "agy"] as const) {
       expect(routeForSession(session({ provider }))).toEqual({ kind: "flash" });
     }
   });

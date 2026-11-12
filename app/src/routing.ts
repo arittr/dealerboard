@@ -37,6 +37,7 @@ export const routeForSession = (session: BoardSession): SessionRoute => {
     case "deepseek":
     case "grok":
     case "qwen":
+    case "agy":
       return { kind: "flash" };
   }
   // Exhaustiveness proof: adding a Provider without a case fails typecheck.

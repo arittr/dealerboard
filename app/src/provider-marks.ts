@@ -11,7 +11,7 @@
 import type { Provider } from "../../src/protocol";
 import type { QuotaProviderKey } from "../../src/quota-snapshot";
 
-const MODEL_LABEL_PREFIXES = ["claude-", "gpt-", "zai/", "openai/", "grok-"];
+const MODEL_LABEL_PREFIXES = ["claude-", "gpt-", "zai/", "openai/", "grok-", "gemini-"];
 
 export const PROVIDER_LETTERS: Record<Provider, string> = {
   claude: "C",
@@ -24,6 +24,7 @@ export const PROVIDER_LETTERS: Record<Provider, string> = {
   grok: "G",
   qwen: "Q",
   evener: "E",
+  agy: "A",
 };
 
 /**
@@ -158,6 +159,17 @@ const QWEN_CODE_ICON: ProviderIcon = {
   ],
 };
 
+/**
+ * Lobe Icons (lobehub/lobe-icons@63c800e, packages/static-svg/icons/antigravity.svg, MIT).
+ */
+const ANTIGRAVITY_ICON: ProviderIcon = {
+  viewBox: "0 0 24 24",
+  fillRule: "evenodd",
+  paths: [
+    "M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z",
+  ],
+};
+
 /** The card chip's mark per harness; Evener has no mark usable at chip size and keeps its letter. */
 export const PROVIDER_ICONS: Partial<Record<Provider, ProviderIcon>> = {
   claude: CLAUDE_ICON,
@@ -169,6 +181,7 @@ export const PROVIDER_ICONS: Partial<Record<Provider, ProviderIcon>> = {
   deepseek: DEEPSEEK_ICON,
   grok: GROK_ICON,
   qwen: QWEN_CODE_ICON,
+  agy: ANTIGRAVITY_ICON,
 };
 
 /** The quota rail chip's mark per provider; GLM quota is Z.ai's, so it shares ZCode's mark. */

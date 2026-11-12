@@ -7,8 +7,8 @@ the license it was published under.
 
 ## Trademarks
 
-The Claude, Codex, Kimi, pi, oh-my-pi, Z.ai, DeepSeek Harness, Grok, and Qwen
-Code names and marks belong to their respective owners. They are not covered
+The Claude, Codex, Kimi, pi, oh-my-pi, Z.ai, DeepSeek Harness, Grok, Qwen
+Code, and Antigravity names and marks belong to their respective owners. They are not covered
 by Dealerboard's MIT License. Dealerboard shows them only to identify which
 coding harness a session runs in; their use implies no affiliation with or
 endorsement by their owners.
@@ -18,6 +18,7 @@ endorsement by their owners.
 | Chips | Source at pinned commit | Files | License |
 | --- | --- | --- | --- |
 | Claude, Codex, Kimi, Grok; the Z.ai mark on ZCode and GLM quota chips | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons/tree/8a1b2821bb768c484fe8da20c5e1838b6bf551a9) `8a1b282` | packages/static-svg/icons/claude.svg, codex.svg, kimi.svg, grok.svg, zai.svg | MIT |
+| Antigravity (`agy`) and AGY quota | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons/tree/63c800e) `63c800e` | packages/static-svg/icons/antigravity.svg | MIT |
 | pi | [earendil-works/pi-website](https://github.com/earendil-works/pi-website/tree/2f5e410b97474d0a34ec2500aa1aa58d6c3f992c) `2f5e410` | src/logo.svg | MIT |
 | oh-my-pi | [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi/tree/d5cd750e41fede277f9eb933455da92a0738915e) `d5cd750` | packages/collab-web/src/components/shell/OmpMark.tsx | MIT |
 | DeepSeek Harness | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317) `687f282` | apps/web/public/favicon.svg | MIT |
