@@ -71,16 +71,14 @@ describe("installAgyPlugin", () => {
 
     const hooks = JSON.parse(readFileSync(hooksJsonPath, "utf8")) as {
       dealerboard: {
-        hooks: {
-          SessionStart: Array<{ command: string }>;
-          PreInvocation: Array<{ command: string }>;
-          PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }>;
-          PostToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }>;
-          Stop: Array<{ command: string }>;
-        };
+        SessionStart: Array<{ command: string; timeout: number }>;
+        PreInvocation: Array<{ command: string; timeout: number }>;
+        PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string; timeout: number }> }>;
+        PostToolUse: Array<{ matcher: string; hooks: Array<{ command: string; timeout: number }> }>;
+        Stop: Array<{ command: string; timeout: number }>;
       };
     };
-    expect(Object.keys(hooks.dealerboard.hooks).sort()).toEqual([
+    expect(Object.keys(hooks.dealerboard).sort()).toEqual([
       "PostToolUse",
       "PreInvocation",
       "PreToolUse",
@@ -88,16 +86,19 @@ describe("installAgyPlugin", () => {
       "Stop",
     ]);
     const expectedCommand = `"${EXEC_WITH_SPACES}" event agy`;
-    expect(hooks.dealerboard.hooks.SessionStart[0]?.command).toBe(expectedCommand);
-    expect(hooks.dealerboard.hooks.PreInvocation[0]?.command).toBe(expectedCommand);
-    expect(hooks.dealerboard.hooks.PreToolUse[0]?.hooks[0]?.command).toBe(expectedCommand);
-    expect(hooks.dealerboard.hooks.PostToolUse[0]?.hooks[0]?.command).toBe(expectedCommand);
-    expect(hooks.dealerboard.hooks.Stop[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.SessionStart[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.PreInvocation[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.PreToolUse[0]?.hooks[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.PostToolUse[0]?.hooks[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.Stop[0]?.command).toBe(expectedCommand);
 
     const agyBin = Bun.which("agy");
     if (agyBin !== null) {
       const validation = spawnSync(agyBin, ["plugin", "validate", pluginDir], { encoding: "utf8" });
+      const combined = `${validation.stdout}${validation.stderr}`;
       expect(validation.status).toBe(0);
+      expect(combined).not.toContain("⚠");
+      expect(combined).toContain("✔ Validation passed");
     }
 
     const pinned = new Date(1_000_000_000_000);

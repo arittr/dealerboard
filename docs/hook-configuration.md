@@ -1056,7 +1056,7 @@ lacks that managed marker.
 
 The managed `hooks.json` registers five Antigravity lifecycle hooks —
 `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` — each
-with `timeout: 5000` (5 seconds). Because Antigravity parses `stdout` from
+with `timeout: 5` (5 seconds). Because Antigravity parses `stdout` from
 command hooks as JSON, `dealerboard event agy` guarantees `{}\n` on `stdout` and
 empty `stderr` with exit code `0` on every invocation (including invalid or
 oversize stdin), remaining strictly observe-only.
