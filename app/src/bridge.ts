@@ -19,6 +19,8 @@ export const readQuotaSnapshot = (): Promise<SnapshotPayload> => invoke<Snapshot
 export const readTokenUsageSnapshot = (): Promise<SnapshotPayload> =>
   invoke<SnapshotPayload>("read_token_usage_snapshot");
 
+export const meowDisplayBoardSelected = (): Promise<boolean> => invoke<boolean>("meowdisplay_board_selected");
+
 export const readPaseoServerId = (): Promise<string> => invoke<string>("read_paseo_server_id");
 
 export const activateEvenerSession = (sessionId: string): Promise<void> =>

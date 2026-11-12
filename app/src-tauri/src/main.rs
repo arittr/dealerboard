@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod meowdisplay;
+
+use meowdisplay::BoardSelection;
 use notify::{Event, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::fs::File;
@@ -7,6 +10,7 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 #[cfg(target_os = "macos")]
 use tauri::menu::{MenuItemBuilder, MenuItemKind, PredefinedMenuItem, SubmenuBuilder};
@@ -86,6 +90,12 @@ fn read_snapshot_payload() -> Result<SnapshotPayload, String> {
 #[tauri::command]
 async fn read_snapshot() -> Result<SnapshotPayload, String> {
     read_snapshot_payload()
+}
+
+#[tauri::command]
+fn meowdisplay_board_selected(state: tauri::State<'_, Mutex<Option<BoardSelection>>>) -> bool {
+    let Ok(mut state) = state.lock() else { return false };
+    state.as_mut().is_some_and(|board| board.poll(meowdisplay::sender_pid()))
 }
 
 /// The quota snapshot lives next to the session snapshot but is owned by the
@@ -400,6 +410,10 @@ fn main() {
             let _ = window.set_fullscreen(!is_fullscreen);
         })
         .setup(|app| {
+            let board = app.path().home_dir().ok().map(|home| {
+                BoardSelection::arm(home.join(meowdisplay::LOG_PATH), meowdisplay::sender_pid())
+            });
+            app.manage(Mutex::new(board));
             // A failed watch (for example the app-support directory does not
             // exist yet) must not sink the app: the webview's 10s staleness
             // reads are the fallback until an event stream exists.
@@ -407,6 +421,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            meowdisplay_board_selected,
             read_snapshot,
             read_quota_snapshot,
             read_token_usage_snapshot,

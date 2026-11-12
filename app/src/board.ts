@@ -200,6 +200,7 @@ export const groupedAgentOrder = (agents: readonly ProjectedAgentNode[]): BoardG
 
 export const BOARD_COLUMNS = 2;
 export const BOARD_ROWS = 6;
+export type BoardColumns = 1 | 2;
 
 export type SpineSegment = "none" | "mid" | "end";
 
@@ -241,10 +242,14 @@ type MutablePage = { used: number[]; cards: PlacedCard[] };
  * A new page only opens once the current one is completely full, so every
  * page except the last is full.
  */
-export const packBoard = (groups: readonly BoardGroup[], degraded: boolean): BoardPage[] => {
+export const packBoard = (
+  groups: readonly BoardGroup[],
+  degraded: boolean,
+  columns: BoardColumns = BOARD_COLUMNS,
+): BoardPage[] => {
   const pages: MutablePage[] = [];
   const openPage = (): MutablePage => {
-    const page: MutablePage = { used: Array.from({ length: BOARD_COLUMNS }, () => 0), cards: [] };
+    const page: MutablePage = { used: Array.from({ length: columns }, () => 0), cards: [] };
     pages.push(page);
     return page;
   };
@@ -272,7 +277,7 @@ export const packBoard = (groups: readonly BoardGroup[], degraded: boolean): Boa
     for (const seed of seeds) {
       while ((page.used[column] ?? 0) >= BOARD_ROWS) {
         column += 1;
-        if (column >= BOARD_COLUMNS) {
+        if (column >= columns) {
           page = openPage();
           column = 0;
         }
@@ -294,10 +299,14 @@ export type BoardResult = {
   pageCount: number;
 };
 
-export const reduceBoard = (view: SnapshotView, storedState: unknown): BoardResult => {
+export const reduceBoard = (
+  view: SnapshotView,
+  storedState: unknown,
+  columns: BoardColumns = BOARD_COLUMNS,
+): BoardResult => {
   const groups =
     view.snapshot.agents === null ? groupedOrder(view.snapshot.sessions) : groupedAgentOrder(view.snapshot.agents);
-  const packed = packBoard(groups, view.degraded);
+  const packed = packBoard(groups, view.degraded, columns);
   const pages = packed.length > 0 ? packed : [{ cards: [] }];
   const pageCount = pages.length;
   const { settings: restored, defaulted } = validateBoardSettings(storedState);
@@ -313,8 +322,13 @@ export const reduceBoard = (view: SnapshotView, storedState: unknown): BoardResu
  * dirty settings, and every later ingest reduces from what was persisted, so
  * an unpersisted jump would snap back within one snapshot heartbeat.
  */
-export const jumpBoard = (view: SnapshotView, storedState: unknown, page: number): BoardResult => {
-  const base = reduceBoard(view, storedState);
+export const jumpBoard = (
+  view: SnapshotView,
+  storedState: unknown,
+  page: number,
+  columns: BoardColumns = BOARD_COLUMNS,
+): BoardResult => {
+  const base = reduceBoard(view, storedState, columns);
   const currentPage = Math.min(Math.max(page, 0), base.pageCount - 1);
   if (currentPage === base.settings.currentPage) {
     return base;

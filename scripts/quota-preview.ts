@@ -56,8 +56,16 @@ try {
           }));
           build.onLoad({ filter: /.*/, namespace: "preview-native" }, () => ({
             loader: "js",
-            contents:
-              "export const startStripWindowManager = async () => {}; export const isEnabled = async () => true; export const enable = async () => { throw new Error('preview must not enable autostart'); };",
+            contents: `export const startStripWindowManager = async (onChange) => {
+                const showPortable = (portable) => {
+                  document.body.toggleAttribute('data-portable', portable);
+                  onChange(portable);
+                };
+                globalThis.quotaPreview.showPortable = showPortable;
+                showPortable(new URLSearchParams(location.search).get('view') === 'portable');
+              };
+              export const isEnabled = async () => true;
+              export const enable = async () => { throw new Error('preview must not enable autostart'); };`,
           }));
           build.onLoad({ filter: /\/quota-density\.ts$/ }, async (args) => ({
             loader: "ts",
@@ -75,7 +83,7 @@ try {
     .replace('src="./main.js"', 'src="./preview.js"')
     .replace(
       "</head>",
-      "<style>body{overflow:auto}#strip{width:2560px;height:720px}#preview-controls{position:absolute;top:740px;left:20px;color:white;font:16px system-ui;padding-bottom:20px}#preview-controls input{width:60px}</style></head>",
+      "<style>body{overflow:auto}#strip{width:2560px;height:720px}body[data-portable] #strip{width:100vw;height:100vh}body[data-portable] #preview-controls{display:none}#preview-controls{position:absolute;top:740px;left:20px;color:white;font:16px system-ui;padding-bottom:20px}#preview-controls input{width:60px}</style></head>",
     );
   const server = Bun.serve({
     hostname: "127.0.0.1",

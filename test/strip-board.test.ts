@@ -305,6 +305,15 @@ describe("packBoard", () => {
     expect(markers).toEqual([[], ["s12"], ["s24"]]);
   });
 
+  test("a single-column page continues a group into the first row of the next page", () => {
+    const pages = packBoard([groupOf(90, 1), groupOf(1, 7)], false, 1);
+    expect(pages.map((page) => page.cards.length)).toEqual([6, 2]);
+    expect(pages[1]?.cards.map((card) => [card.session.sessionId, card.column, card.row, card.continuation])).toEqual([
+      ["s6", 0, 0, true],
+      ["s7", 0, 1, false],
+    ]);
+  });
+
   test("a group that merely starts on a fresh page carries no continuation marker", () => {
     // The 12-group fills page 1 exactly; the 2-group then opens page 2 fresh —
     // a page break without a group split, so no marker may appear.
@@ -510,6 +519,19 @@ describe("jumpBoard", () => {
     const next = reduceBoard(twoPages(), jumped.settings);
     expect(next.settings.currentPage).toBe(1);
     expect(next.dirty).toBe(false);
+  });
+
+  test("all six-card pages remain reachable and restoring two columns packs twelve again", () => {
+    const sessions = twoPages();
+    const portable = jumpBoard(sessions, null, 2, 1);
+    expect(portable.settings.currentPage).toBe(2);
+    expect(portable.pages.map((page) => page.cards.length)).toEqual([6, 6, 1]);
+    expect(portable.pages[2]?.cards[0]?.session.sessionId).toBe("s13");
+    expect(reduceBoard(sessions, portable.settings, 1).settings.currentPage).toBe(2);
+
+    const desk = reduceBoard(sessions, { schemaVersion: 1, currentPage: 0 }, 2);
+    expect(desk.pages.map((page) => page.cards.length)).toEqual([12, 1]);
+    expect(cell(desk.pages[0]!, "s12")).toEqual([1, 5]);
   });
 
   test("clamps out-of-range targets and keeps a same-page jump clean", () => {

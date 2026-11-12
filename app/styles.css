@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  --board-row-gap: 1.667vh;
 }
 * {
   box-sizing: border-box;
@@ -24,6 +25,13 @@ body {
   display: grid;
   grid-template-columns: 1fr 24.9219%; /* paging-region | 638px rail */
   height: 100vh;
+}
+#usage-panel {
+  display: contents;
+}
+#portable-sessions,
+#usage-panel > h2 {
+  display: none;
 }
 #paging-region {
   display: grid;
@@ -81,7 +89,7 @@ body {
   display: grid;
   grid-template-columns: repeat(2, 34.609vw); /* 886px native */
   grid-template-rows: repeat(6, 14.167vh); /* 102px native */
-  gap: 1.667vh 0.469vw; /* 12px native */
+  gap: var(--board-row-gap) 0.469vw; /* 12px native */
   padding: 6.111vh 0 0 1.5625vw; /* 44px top clears the menu bar overlay; constant 40px gutter hosts the return sliver */
   min-width: 0;
   touch-action: none;
@@ -393,17 +401,17 @@ body[data-fullscreen] #return-band {
   content: "";
   position: absolute;
   left: -1.25vw; /* spine 24px left of the border box, inside the 44px gutter */
-  top: calc(-1.667vh - 1px); /* through the 12px row gap and this card's hairline */
+  top: calc(-1 * var(--board-row-gap) - 1px); /* through the row gap and this card's hairline */
   width: 0.9375vw; /* elbow reach: the spine to the card's left edge */
   border-left: max(1px, 0.078vw) solid rgb(167 139 250 / 0.75);
   border-bottom: max(1px, 0.078vw) solid rgb(167 139 250 / 0.75);
   pointer-events: none; /* the spine overlaps the parent card above */
 }
 .card.spine-mid::before {
-  height: calc(100% + 1.667vh + 2px); /* continue into the next gap */
+  height: calc(100% + var(--board-row-gap) + 2px); /* continue into the next gap */
 }
 .card.spine-end::before {
-  height: calc(50% + 1.667vh + 1px); /* stop at this card's center */
+  height: calc(50% + var(--board-row-gap) + 1px); /* stop at this card's center */
 }
 /* The 12px waiting/error edge shifts the padding box the spine anchors to. */
 .card.status-waiting.spine-mid::before,
@@ -1278,4 +1286,188 @@ body[data-fullscreen] #rail {
 }
 .quota-details-close {
   flex-shrink: 0;
+}
+
+/* The portable source window scales as a unit when the host display is smaller than the Duo.
+   The board and rail keep their own live contents and share the available height. */
+body[data-portable] #strip {
+  --board-row-gap: 0.77vw;
+  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+  gap: 1.26vw;
+  padding: 1.4vw;
+}
+body[data-portable] #paging-region {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 0.98vw;
+  min-height: 0;
+}
+body[data-portable] #portable-sessions,
+body[data-portable] #portable-sessions nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7vw;
+}
+body[data-portable] #portable-sessions h2,
+body[data-portable] #usage-panel > h2 {
+  display: block;
+  margin: 0;
+  font-size: 1.61vw;
+  line-height: 1.25;
+  font-weight: 600;
+}
+#session-range {
+  color: #a7b4c5;
+  font-size: 1.33vw;
+  font-variant-numeric: tabular-nums;
+}
+#portable-sessions button {
+  min-width: 2.8vw;
+  padding: 0;
+  border: 1px solid #364456;
+  border-radius: 0.42vw;
+  background: #1c2430;
+  color: #e8eef7;
+  font:
+    1.8vw / 1.1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+#portable-sessions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+body[data-portable] #pager {
+  grid-template-columns: minmax(0, 1fr);
+}
+body[data-portable] :is(#peek-band, #return-band, #pips) {
+  display: none;
+}
+body[data-portable] .board-grid {
+  grid-template: repeat(6, minmax(0, 1fr)) / minmax(0, 1fr);
+  height: 100%;
+  padding: 0;
+}
+body[data-portable] .board-adjacent {
+  width: 100%;
+}
+body[data-portable] .board-adjacent.next {
+  left: 100%;
+}
+body[data-portable] .board-adjacent.previous {
+  right: 100%;
+}
+body[data-portable] .card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.84vw;
+  padding: 0 1.26vw;
+  border-radius: 0.63vw;
+}
+body[data-portable] .card-head {
+  grid-column: 1 / -1;
+  gap: 0.98vw;
+}
+body[data-portable] .card .chip {
+  width: 2.25vw;
+  height: 2.25vw;
+  font-size: 2.1vw;
+}
+body[data-portable] .card .card-title {
+  font-size: 1.96vw;
+  line-height: 1.18;
+}
+body[data-portable] .card.sub .card-title {
+  font-size: 1.7vw;
+}
+body[data-portable] .card .card-meta {
+  grid-column: 1;
+  margin-left: 3.23vw;
+  font-size: 1.26vw;
+}
+body[data-portable] .card-status {
+  grid-column: 2;
+  grid-row: 2;
+  gap: 0.42vw;
+}
+body[data-portable] .card :is(.status-word, .cardtimer) {
+  font-size: 1.26vw;
+}
+body[data-portable] .card :is(.activity, .cardgap, .cardage, .badge, .sub-pill, .cont-tag) {
+  font-size: 1.12vw;
+}
+body[data-portable] .card .status-dot {
+  width: 0.63vw;
+  height: 0.63vw;
+}
+body[data-portable] #usage-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 0.91vw;
+  padding: 1.19vw 1.4vw 1.4vw;
+  border: 1px solid #232b38;
+  border-radius: 0.84vw;
+  background: #10141c;
+}
+body[data-portable] #rail {
+  flex: 1;
+  justify-content: flex-start;
+  min-height: 0;
+  gap: 0.91vw;
+  padding: 0;
+  border: 0;
+}
+body[data-portable] .rail-tokens {
+  gap: 0.49vw;
+}
+body[data-portable] .tokens-today {
+  font-size: 2.25vw;
+}
+body[data-portable] :is(.tokens-yda, .tokens-yda-sep, .tokens-rate) {
+  font-size: 1.47vw;
+}
+body[data-portable] .tokens-flow {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 0.56vw;
+  margin-top: 0.21vw;
+}
+body[data-portable] .rail-token-activity {
+  flex: none;
+  height: 5.33vw;
+}
+body[data-portable] .tokens-rate {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 1.68vw;
+}
+body[data-portable] .rail-unread {
+  margin: 0;
+  gap: 0.63vw;
+  font-size: 1.4vw;
+}
+body[data-portable] .rail-quota-zone {
+  --portable-quota-row-height: 3.65vw;
+  gap: 1.68vw;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body[data-portable] .rail-quota {
+  --quota-scale: 1.75;
+  --quota-row-height: var(--portable-quota-row-height);
+}
+/* A third account in either group needs the tighter spacing to keep all eleven meters in view. */
+body[data-portable] .rail-quota-zone:is([data-density="compact"], :has(.quota-account:nth-child(3))) {
+  --portable-quota-row-height: 2.95vw;
+  gap: 0.98vw;
+}
+body[data-portable] .quota-account-count {
+  color: #97a9bf;
+}
+body[data-portable] .quota-bar {
+  height: 0.56vw;
+}
+body[data-portable] .quota-account-label {
+  font-size: 1.26vw;
 }

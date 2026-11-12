@@ -30,7 +30,17 @@ import {
   settleSheetAction,
   transcriptPathOf,
 } from "./action-sheet";
-import { type BoardPage, type BoardResult, type BoardSession, jumpBoard, type PlacedCard, reduceBoard } from "./board";
+import {
+  BOARD_COLUMNS,
+  BOARD_ROWS,
+  type BoardColumns,
+  type BoardPage,
+  type BoardResult,
+  type BoardSession,
+  jumpBoard,
+  type PlacedCard,
+  reduceBoard,
+} from "./board";
 import {
   ackSession,
   activateEvenerSession,
@@ -110,6 +120,7 @@ let latestQuotaRead: SnapshotPayload | null = null;
 let currentTokenUsage: TokenUsageRailModel = { state: "hidden" };
 let stalenessTimer: ReturnType<typeof setTimeout> | null = null;
 let currentPage = 0;
+let boardColumns: BoardColumns = BOARD_COLUMNS;
 let currentPageCount = 1;
 let currentPages: readonly BoardPage[] = [];
 let currentCards: readonly PlacedCard[] = [];
@@ -157,9 +168,12 @@ let sheetActions: SheetActionState = initialSheetActionState();
 let sheetRestoreFocus: HTMLElement | null = null;
 let quotaDetails: QuotaDetailsController | null = null;
 
+// Each layout restores its own page: page two on the strip starts at a different session.
+const settingsKey = (): string => (boardColumns === 1 ? `${SETTINGS_KEY}.portable` : SETTINGS_KEY);
+
 const loadStoredSettings = (): unknown => {
   try {
-    return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "null");
+    return JSON.parse(localStorage.getItem(settingsKey()) ?? "null");
   } catch {
     return null;
   }
@@ -167,7 +181,7 @@ const loadStoredSettings = (): unknown => {
 
 const persistSettings = (settings: unknown): void => {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(settingsKey(), JSON.stringify(settings));
   } catch {
     // Best effort: a dropped page preference re-derives on the next ingest.
   }
@@ -179,7 +193,7 @@ const jumpToPage = (page: number): void => {
   }
   // jumpBoard reports a page change as dirty, so applyBoard persists it and
   // later ingests (which reduce from the persisted settings) keep the page.
-  applyBoard(jumpBoard(currentView, loadStoredSettings(), page));
+  applyBoard(jumpBoard(currentView, loadStoredSettings(), page, boardColumns));
 };
 
 const renderRailNow = (): void => {
@@ -310,6 +324,16 @@ const applyBoard = (result: BoardResult): void => {
   currentPages = result.pages;
   const page = currentPages[currentPage] ?? { cards: [] };
   currentCards = page.cards;
+  if (boardColumns === 1) {
+    const total = currentPages.reduce((count, entry) => count + entry.cards.length, 0);
+    const offset = currentPage * BOARD_ROWS;
+    const range = document.querySelector("#session-range");
+    if (range !== null) range.textContent = total ? `${offset + 1}–${offset + currentCards.length} of ${total}` : "0";
+    for (const button of document.querySelectorAll<HTMLButtonElement>("#portable-sessions [data-page-step]")) {
+      const target = currentPage + Number(button.dataset["pageStep"]);
+      button.disabled = target < 0 || target >= currentPageCount;
+    }
+  }
   const degraded = currentView?.degraded ?? false;
   const signature = boardRenderSignature(page, degraded);
   const root = document.querySelector<HTMLElement>("#board");
@@ -348,6 +372,17 @@ const applyBoard = (result: BoardResult): void => {
   }
   renderIndicatorsNow();
 };
+
+// A drag owns the pages it started with until its settle. Repack only after that page is committed.
+const layoutChanges = createDeferredLatest<boolean>(
+  () => pagingSession.defersSnapshots(),
+  (portable) => {
+    const columns = portable ? 1 : BOARD_COLUMNS;
+    if (columns === boardColumns) return;
+    boardColumns = columns;
+    if (currentView !== null) applyBoard(reduceBoard(currentView, loadStoredSettings(), boardColumns));
+  },
+);
 
 const clearExpiryCheck = (): void => {
   if (stalenessTimer !== null) {
@@ -423,7 +458,7 @@ const ingestNow = (payload: SnapshotPayload | null): void => {
     ...reduction.view,
     snapshot: dismissals.filterSnapshot(reduction.view.snapshot, nowMs),
   };
-  applyBoard(reduceBoard(currentView, loadStoredSettings()));
+  applyBoard(reduceBoard(currentView, loadStoredSettings(), boardColumns));
   // A healthy view arms the one-shot expiry check; a degraded one disarms it
   // — the slow pass owns re-reads until a fresh payload re-arms it.
   if (payload !== null && !reduction.view.degraded) {
@@ -483,7 +518,7 @@ const ensureAutostart = async (): Promise<void> => {
 };
 
 const start = async (): Promise<void> => {
-  void startStripWindowManager();
+  void startStripWindowManager(layoutChanges.submit);
   void ensureAutostart();
   wireInteraction();
   // Arm the push subscription before the first read so no publication can
@@ -881,6 +916,7 @@ const finishSettle = (settle: DragSettle): void => {
     }
     setTrackOffset(0, false);
     unmountAdjacentPages();
+    layoutChanges.flush();
     snapshotDeferral.flush();
   };
   const target = settle.kind === "commit" && track !== null ? commitTravel(track, settle.direction) : 0;
@@ -1146,8 +1182,9 @@ const wireInteraction = (): void => {
   surface?.addEventListener("contextmenu", onSurfaceContextMenu);
   // Page-level band taps: jumpBoard clamps, and a drag released here is
   // already swallowed by the capture-phase suppression.
-  document.querySelector<HTMLElement>("#peek-band")?.addEventListener("click", () => jumpToPage(currentPage + 1));
-  document.querySelector<HTMLElement>("#return-band")?.addEventListener("click", () => jumpToPage(currentPage - 1));
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-page-step]")) {
+    button.addEventListener("click", () => jumpToPage(currentPage + Number(button.dataset["pageStep"])));
+  }
   window.addEventListener("blur", onWindowBlur);
   document.addEventListener("contextmenu", onContextMenu);
   document.addEventListener("keydown", (event) => {
