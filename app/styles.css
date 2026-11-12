@@ -935,6 +935,9 @@ body[data-fullscreen] #rail {
 .rail-quota[data-provider="qwen"] {
   --quota-provider-color: #ef4444;
 }
+.rail-quota[data-provider="agy"] {
+  --quota-provider-color: #818cf8;
+}
 .quota-provider-head {
   display: flex;
   align-items: center;
@@ -1056,6 +1059,9 @@ body[data-fullscreen] #rail {
 }
 .quota-chip[data-provider="qwen"] {
   color: #ef4444;
+}
+.quota-chip[data-provider="agy"] {
+  color: #818cf8;
 }
 .quota-right {
   margin-left: auto;

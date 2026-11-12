@@ -614,6 +614,8 @@ const resolveDependencies = (dependencies: CliDependencies): ResolvedDependencie
       const createCollector = dependencies.createQuotaCollector ?? createQuotaCollector;
       const quotaCollector = createCollector({
         quotaSnapshotPath: daemonPaths.quotaSnapshot,
+        home: daemonPaths.home,
+        environment,
         diagnostics,
       });
       quotaCollector.start();

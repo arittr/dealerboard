@@ -191,6 +191,7 @@ export const QUOTA_PROVIDER_ICONS: Partial<Record<QuotaProviderKey, ProviderIcon
   kimi: KIMI_ICON,
   zai: ZAI_ICON,
   qwen: QWEN_CODE_ICON,
+  agy: ANTIGRAVITY_ICON,
 };
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";

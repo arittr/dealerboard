@@ -71,6 +71,7 @@ describe("PROVIDER_ICONS", () => {
     expect(QUOTA_PROVIDER_ICONS.kimi).toBe(PROVIDER_ICONS.kimi);
     expect(QUOTA_PROVIDER_ICONS.zai).toBe(PROVIDER_ICONS.zcode);
     expect(QUOTA_PROVIDER_ICONS.qwen).toBe(PROVIDER_ICONS.qwen);
+    expect(QUOTA_PROVIDER_ICONS.agy).toBe(PROVIDER_ICONS.agy);
   });
 
   test("every mark is square, colorless path data the chip can tint", () => {

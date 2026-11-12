@@ -22,6 +22,7 @@ const PROVIDER_LABELS: Record<QuotaProviderKey, string> = {
   kimi: "Kimi",
   zai: "GLM",
   qwen: "Qwen",
+  agy: "AGY",
 };
 
 export function quotaDetailsModel(

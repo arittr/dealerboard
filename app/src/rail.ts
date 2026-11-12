@@ -47,6 +47,7 @@ const PROVIDER_LABELS: Record<QuotaProviderKey, string> = {
   kimi: "Kimi",
   zai: "GLM",
   qwen: "Qwen",
+  agy: "AGY",
 };
 const PROVIDER_CHIP_LETTERS: Record<QuotaProviderKey, string> = {
   claude: "C",
@@ -54,6 +55,7 @@ const PROVIDER_CHIP_LETTERS: Record<QuotaProviderKey, string> = {
   kimi: "K",
   zai: "G",
   qwen: "Q",
+  agy: "A",
 };
 
 /** Unread count with the daemon-health dot inline; degraded adds OFFLINE after the dot. */

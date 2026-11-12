@@ -75,7 +75,16 @@ const CODEXBAR_DISPLAY_NAMES: Record<string, string> = {
   kimi: "Kimi",
   zai: "GLM",
   alibabatokenplan: "Qwen",
+  antigravity: "AGY",
 };
+
+const antigravityExtraLabel = (title: string): string =>
+  capQuotaExtraWindowLabel(
+    title
+      .replace(/\b5-hour\b/giu, "5h")
+      .replace(/\bweekly\b/giu, "wk")
+      .trim(),
+  );
 
 const extraWindowLabel = (title: string, codexbarProvider: string): string => {
   const displayName = CODEXBAR_DISPLAY_NAMES[codexbarProvider] ?? codexbarProvider;
@@ -112,6 +121,36 @@ export const parseCodexbarRecord = (entry: unknown, provider: string): ProviderQ
     for (const value of usage["extraRateWindows"]) {
       const extra = parseCodexbarExtra(value);
       if (extra !== null) rawExtras.push(extra);
+    }
+  }
+  if (provider === "antigravity") {
+    const namedExtras: QuotaExtraWindow[] = [];
+    for (const extra of rawExtras) {
+      const name = extra.id ?? extra.title;
+      if (name === null) continue;
+      namedExtras.push({
+        id: name,
+        label: antigravityExtraLabel(extra.title ?? name),
+        ...toWindowReading(extra.window),
+      });
+      if (namedExtras.length >= QUOTA_EXTRA_WINDOWS_LIMIT) break;
+    }
+    if (namedExtras.length > 0) {
+      return { session: null, weekly: null, extras: namedExtras };
+    }
+    const subDayWindows = windows.filter((window) => window.windowMinutes < DAY_WINDOW_MINUTES);
+    if (subDayWindows.length >= 2) {
+      const fallbackExtras: QuotaExtraWindow[] = [];
+      let poolIndex = 1;
+      for (const window of windows) {
+        if (fallbackExtras.length >= QUOTA_EXTRA_WINDOWS_LIMIT) break;
+        const isWeekly = window.windowMinutes >= DAY_WINDOW_MINUTES;
+        const id = isWeekly ? `pool-wk-${String(poolIndex)}` : `pool-5h-${String(poolIndex)}`;
+        const label = isWeekly ? `Pool ${String(poolIndex)} wk` : `Pool ${String(poolIndex)} 5h`;
+        poolIndex += 1;
+        fallbackExtras.push({ id, label: capQuotaExtraWindowLabel(label), ...toWindowReading(window) });
+      }
+      return { session: null, weekly: null, extras: fallbackExtras };
     }
   }
   const selected = classifyCodexbarWindows([...windows, ...rawExtras.map((extra) => extra.window)]);
