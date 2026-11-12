@@ -81,6 +81,14 @@ The Xeneon Edge is recommended, not required. Dealerboard automatically pins
 to a display whose model contains `Xeneon Edge` or whose physical resolution
 is 2560×720. Without one, the window remains floating.
 
+With the Corsair connected, select Dealerboard in **Window view** on a paired
+iPhone running [MeowDisplay](https://meowdisplay.app/docs). Dealerboard centers
+the same Mac window at the unfolded Duo's proportions, shows six session cards
+per page and keeps the full quota and token rail visible. Disconnect the phone
+to restore the previous window. This trial detects selections from the local
+MeowDisplay sender log. On sender 2.0, reselect the board if the picture stays
+soft after the resize.
+
 macOS touch support varies across external displays. Independent tools such as
 [Touch-Base UPDD](https://www.touch-base.com/) and
 [Touchscreen Gestures](https://www.touchscreengestures.com/) can provide or

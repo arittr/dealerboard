@@ -3,7 +3,8 @@
 Dealerboard's own code is available under the [MIT License](LICENSE). The
 board's provider chips draw third-party brand marks, vendored as SVG path data
 in `app/src/provider-marks.ts`. This file records where each mark came from and
-the license it was published under.
+the license it was published under. The [MeowDisplay layout comparison](docs/superpowers/mockups/2026-11-11-meowdisplay-duo.html)
+embeds the same marks.
 
 ## Trademarks
 

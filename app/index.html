@@ -9,18 +9,29 @@
   <body>
     <main id="strip">
       <div id="paging-region">
+        <header id="portable-sessions">
+          <h2>Sessions</h2>
+          <nav aria-label="Session pages">
+            <button type="button" data-page-step="-1" aria-label="Previous page" disabled>‹</button>
+            <span id="session-range"></span>
+            <button type="button" data-page-step="1" aria-label="Next page" disabled>›</button>
+          </nav>
+        </header>
         <div id="pager">
           <div id="board-viewport">
             <div id="board-track">
               <div id="board" class="board-grid"></div>
             </div>
-            <button id="return-band" type="button" aria-label="Previous page" data-present="false"></button>
+            <button id="return-band" type="button" data-page-step="-1" aria-label="Previous page" data-present="false"></button>
           </div>
-          <button id="peek-band" type="button" aria-label="Next page" data-present="false"></button>
+          <button id="peek-band" type="button" data-page-step="1" aria-label="Next page" data-present="false"></button>
         </div>
         <nav id="pips" data-present="false"></nav>
       </div>
-      <aside id="rail"></aside>
+      <aside id="usage-panel" aria-label="Usage">
+        <h2>Usage</h2>
+        <div id="rail"></div>
+      </aside>
     </main>
     <script type="module" src="./main.js"></script>
   </body>

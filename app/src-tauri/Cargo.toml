@@ -13,3 +13,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 notify = "8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSRunningApplication", "libc"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString"] }

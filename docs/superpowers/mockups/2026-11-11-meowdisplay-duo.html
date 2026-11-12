@@ -1,0 +1,1567 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dealerboard on the unfolded Duo</title>
+  <style>
+    :root { color-scheme: light dark; --foreground: light-dark(#1d2a3b, #e7edf5); --muted-foreground: light-dark(#526176, #a5b3c6); }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: light-dark(#f4f6f8, #10151c); color: var(--foreground); font: 16px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+    main { max-width: 1920px; margin: 0 auto; padding: clamp(14px, 2.5vw, 40px); }
+    h1 { font-size: clamp(23px, 2vw, 32px); margin: 0 0 18px; font-weight: 600; letter-spacing: -.025em; }
+    h3 { font-size: 17px; }
+    .btn { appearance: none; font: inherit; color: var(--foreground); background: light-dark(#fff, #1c2532); border: 1px solid light-dark(#cbd2da, #394658); border-radius: 7px; padding: 7px 13px; cursor: pointer; }
+    .btn:enabled:hover { background: light-dark(#e8edf4, #2a3749); }
+    .btn[aria-pressed="true"] { color: light-dark(#fff, #121a26); background: light-dark(#263448, #e3ecf9); border-color: transparent; }
+    .btn:disabled { opacity: .4; cursor: default; }
+    :focus-visible { outline: 2px solid #5296e3; outline-offset: 3px; }
+    .comparison-zoom { cursor: pointer; }
+    @media (pointer: coarse) { .btn { min-height: 44px; } }
+  </style>
+</head>
+<body><main>
+  <h1>Dealerboard on the unfolded Duo</h1>
+  <!-- Both panels use a frozen sample captured from the synthetic quota preview.
+       Freezing the baseline keeps this design comparison reproducible as the app changes. -->
+<div id="dealerboard-duo-comparison" data-view="compare">
+  <div class="comparison-toolbar">
+    <div class="comparison-choices" role="group" aria-label="Layout to inspect">
+      <button type="button" class="btn" data-view-choice="compare" aria-pressed="true">Side by side</button>
+      <button type="button" class="btn" data-view-choice="current" aria-pressed="false">Current only</button>
+      <button type="button" class="btn" data-view-choice="duo" aria-pressed="false">Duo only</button>
+    </div>
+    <div class="comparison-choices">
+      <label class="comparison-density"><input type="checkbox"> Show 11 quota meters</label>
+      <label class="comparison-zoom" hidden><input type="checkbox"> Actual size (1:1)</label>
+    </div>
+  </div>
+  <div class="comparison-pair">
+    <figure data-layout="current">
+      <figcaption><h3>Current board in Window view</h3><span>2560 × 720 Mac window</span></figcaption>
+      <div class="board-frame"><div class="board-mount"></div></div>
+    </figure>
+    <figure data-layout="duo">
+      <figcaption><h3>Same window resized for the Duo</h3><span>6 sessions per page</span></figcaption>
+      <div class="board-frame"><div class="board-mount"></div></div>
+    </figure>
+  </div>
+  <div class="comparison-footer">
+    <div class="comparison-browse" role="group" aria-label="Browse the sample sessions">
+      <button type="button" class="btn" data-step="-1" disabled>Previous</button>
+      <output aria-live="polite">Sessions 1–6 of 20</output>
+      <button type="button" class="btn" data-step="1">Next</button>
+    </div>
+    <span class="comparison-dimensions">2852 × 2006 receiver canvas · sample data</span>
+  </div>
+  <template data-board-skin><style>
+/* The captured strip skin uses the board canvas as its viewport in each preview. */
+:host {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+.board-canvas {
+  overscroll-behavior: none;
+}
+.board-body {
+  margin: 0;
+  background: #10151c;
+  color: #e8eef7;
+  font-family: -apple-system, "SF Pro Text", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#strip {
+  display: grid;
+  grid-template-columns: 1fr 24.9219%;
+  height: 100cqh;
+}
+#paging-region {
+  display: grid;
+  grid-template-columns: 1fr 0.859cqw;
+  min-width: 0;
+}
+#pager {
+  display: grid;
+  grid-template-columns: 1fr 2.109cqw;
+  min-width: 0;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+#board-viewport {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+}
+#board-track {
+  height: 100%;
+  will-change: transform;
+}
+.board-adjacent {
+  position: absolute;
+  top: 0;
+  width: max-content;
+  height: 100%;
+  pointer-events: none;
+}
+.board-adjacent.next {
+  left: calc(100% - 1.5625cqw);
+}
+.board-adjacent.previous {
+  right: calc(100% - 1.25cqw);
+}
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 34.609cqw);
+  grid-template-rows: repeat(6, 14.167cqh);
+  gap: 1.667cqh 0.469cqw;
+  padding: 6.111cqh 0 0 1.5625cqw;
+  min-width: 0;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.board-body[data-fullscreen] .board-grid {
+  padding-top: 3.333cqh;
+}
+.offline {
+  color: #94a3b8;
+  font-size: 1.4cqw;
+  letter-spacing: 0.2em;
+}
+.board-grid > .offline {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#peek-band,
+#return-band {
+  appearance: none;
+  margin: 0;
+  border: none;
+  background: none;
+  display: grid;
+  grid-template-rows: repeat(6, 14.167cqh);
+  gap: 1.667cqh 0;
+  padding: 6.111cqh 0 0;
+  cursor: pointer;
+}
+.board-body[data-fullscreen] #peek-band,
+.board-body[data-fullscreen] #return-band {
+  padding-top: 3.333cqh;
+}
+#peek-band[data-present="false"],
+#return-band[data-present="false"],
+#pips[data-present="false"] {
+  visibility: hidden;
+}
+#return-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 1.5625cqw;
+  justify-items: start;
+}
+.sliver {
+  position: relative;
+  min-width: 0;
+  background: rgb(28 36 48 / 0.55);
+  border-left: 0.3125cqw solid transparent;
+}
+.sliver.sub {
+  background: rgb(17 21 29 / 0.7);
+}
+#return-band .sliver {
+  width: 1.25cqw;
+  background: #1c2430;
+}
+#return-band .sliver.sub {
+  background: #171e28;
+}
+#peek-band .sliver {
+  border-radius: 0.469cqw 0 0 0.469cqw;
+}
+#return-band .sliver {
+  border-radius: 0 0.469cqw 0.469cqw 0;
+}
+.sliver[data-status="working"] {
+  border-left-color: rgb(32 184 255 / 0.8);
+}
+.sliver[data-status="idle"] {
+  border-left-color: rgb(74 222 128 / 0.8);
+}
+.sliver[data-status="waiting"] {
+  border-left-color: rgb(255 176 32 / 0.8);
+}
+.sliver[data-status="error"] {
+  border-left-color: rgb(255 77 103 / 0.8);
+}
+#return-band .sliver[data-status="working"] {
+  border-left-color: rgb(32 184 255 / 0.45);
+}
+#return-band .sliver[data-status="idle"] {
+  border-left-color: rgb(74 222 128 / 0.45);
+}
+#return-band .sliver[data-status="waiting"] {
+  border-left-color: rgb(255 176 32 / 0.45);
+}
+#return-band .sliver[data-status="error"] {
+  border-left-color: rgb(255 77 103 / 0.45);
+}
+.sliver-dot {
+  position: absolute;
+  top: 0.833cqh;
+  right: 0.234cqw;
+  width: 0.469cqw;
+  height: 0.469cqw;
+  border-radius: 50%;
+  background: #ffb020;
+}
+#pips {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5cqh;
+  min-width: 0;
+}
+.pip {
+  appearance: none;
+  border: none;
+  background: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.109cqw;
+  height: 7.778cqh;
+  margin: 0 -0.625cqw;
+  padding: 0;
+  cursor: pointer;
+}
+.pip-dot {
+  position: relative;
+  width: 0.469cqw;
+  height: 0.469cqw;
+  border-radius: 50%;
+  background: #2a3342;
+}
+.pip.current .pip-dot {
+  width: 0.703cqw;
+  height: 0.703cqw;
+  background: #e8eef7;
+}
+.pip-mini {
+  position: absolute;
+  top: -0.417cqh;
+  right: -0.117cqw;
+  width: 0.352cqw;
+  height: 0.352cqw;
+  border-radius: 50%;
+}
+.pip-mini[data-kind="unread"] {
+  background: #ffb020;
+}
+.pip-mini[data-kind="working"] {
+  background: #20b8ff;
+}
+.card {
+  --st: #94a3b8;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  row-gap: 0.833cqh;
+  column-gap: 0.547cqw;
+  min-width: 0;
+  padding: 0 0.625cqw 0 0.938cqw;
+  border-radius: 0.469cqw;
+  background: #1c2430;
+  border-left: 0.3125cqw solid transparent;
+  cursor: pointer;
+}
+.card.display-only {
+  cursor: default;
+}
+.card.status-working {
+  --st: #20b8ff;
+  border-left-color: rgb(32 184 255 / 0.9);
+}
+.card.status-idle {
+  --st: #4ade80;
+  border-left-color: rgb(74 222 128 / 0.9);
+}
+.card.status-waiting {
+  --st: #ffb020;
+  border: max(1px, 0.078cqw) solid rgb(255 176 32 / 0.75);
+  border-left: 0.469cqw solid #ffb020;
+  padding-left: 0.781cqw;
+  animation: breathe 4s ease-in-out infinite alternate;
+}
+.card.status-error {
+  --st: #ff4d67;
+  border: max(1px, 0.078cqw) solid rgb(255 77 103 / 0.75);
+  border-left: 0.469cqw solid #ff4d67;
+  padding-left: 0.781cqw;
+  animation: pulse 2s ease-in-out infinite alternate;
+}
+.card.status-waiting::after,
+.card.status-error::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+.card.status-waiting::after {
+  background: rgb(255 176 32 / 0.1);
+}
+.card.status-error::after {
+  background: rgb(255 77 103 / 0.1);
+}
+@keyframes breathe {
+  from {
+    border-color: rgb(255 176 32 / 0.2);
+  }
+  to {
+    border-color: rgb(255 176 32 / 0.9);
+  }
+}
+@keyframes pulse {
+  from {
+    border-color: rgb(255 77 103 / 0.2);
+  }
+  to {
+    border-color: rgb(255 77 103 / 0.9);
+  }
+}
+.card.sub {
+  background: #11151d;
+  border: max(1px, 0.078125cqw) solid #232b38;
+}
+.card.sub.status-working {
+  border-left: 0.3125cqw solid rgb(32 184 255 / 0.5);
+}
+.card.sub.status-idle {
+  border-left: 0.3125cqw solid rgb(74 222 128 / 0.5);
+}
+.card.sub.status-waiting,
+.card.sub.status-error {
+  animation: none;
+}
+.card.sub.status-waiting {
+  border-left: 0.469cqw solid rgb(255 176 32 / 0.5);
+}
+.card.sub.status-error {
+  border-left: 0.469cqw solid rgb(255 77 103 / 0.5);
+}
+.card.sub.status-waiting::after,
+.card.sub.status-error::after {
+  display: none;
+}
+.card.ended {
+  --st: #94a3b8;
+  border-left-color: rgb(148 163 184 / 0.9);
+}
+.card.sub.status-idle.ended {
+  border-left-color: rgb(148 163 184 / 0.5);
+}
+.card.indented {
+  margin-left: 1.719cqw;
+}
+.card.spine-mid::before,
+.card.spine-end::before {
+  content: "";
+  position: absolute;
+  left: -1.25cqw;
+  top: calc(-1.667cqh - 1px);
+  width: 0.9375cqw;
+  border-left: max(1px, 0.078cqw) solid rgb(167 139 250 / 0.75);
+  border-bottom: max(1px, 0.078cqw) solid rgb(167 139 250 / 0.75);
+  pointer-events: none;
+}
+.card.spine-mid::before {
+  height: calc(100% + 1.667cqh + 2px);
+}
+.card.spine-end::before {
+  height: calc(50% + 1.667cqh + 1px);
+}
+.card.status-waiting.spine-mid::before,
+.card.status-waiting.spine-end::before,
+.card.status-error.spine-mid::before,
+.card.status-error.spine-end::before {
+  left: -1.406cqw;
+}
+.card-head {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.547cqw;
+  min-width: 0;
+}
+.card-title {
+  flex: 1;
+  min-width: 0;
+  color: #e8eef7;
+  font-size: 1.25cqw;
+  font-weight: 650;
+  line-height: 1.15;
+}
+.card-title.fallback {
+  font-style: italic;
+  font-weight: 560;
+}
+.one-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-meta {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.39cqw;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 2.188cqw;
+  color: #94a3b8;
+  font-size: 0.859cqw;
+  line-height: 1.2;
+}
+.meta-item {
+  flex: none;
+  white-space: nowrap;
+}
+.meta-item + .meta-item::before {
+  content: "·";
+  margin-right: 0.39cqw;
+  opacity: 0.55;
+}
+.meta-item.activity {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.781cqw;
+}
+.meta-right {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.352cqw;
+  padding-left: 0.469cqw;
+}
+.badge {
+  color: #a78bfa;
+  font-size: 0.859cqw;
+  font-weight: 650;
+}
+.card-status {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  display: flex;
+  align-items: baseline;
+  gap: 0.313cqw;
+}
+.status-dot {
+  align-self: center;
+  flex: none;
+  width: 0.508cqw;
+  height: 0.508cqw;
+  border-radius: 50%;
+  background: var(--st, #94a3b8);
+}
+.status-word {
+  color: #e8eef7;
+  font-size: 0.859cqw;
+  font-weight: 700;
+}
+.cardtimer {
+  color: #e8eef7;
+  font-size: 1.094cqw;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cardgap,
+.cardage {
+  color: #7c8ba1;
+  font-size: 0.859cqw;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cardgap:empty {
+  display: none;
+}
+.cardgap::after,
+.cardage::after {
+  content: " ·";
+  opacity: 0.55;
+}
+.chip {
+  position: relative;
+  flex: none;
+  width: 1.641cqw;
+  height: 1.641cqw;
+  border-radius: 0.39cqw;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.563cqw;
+  font-weight: 800;
+  line-height: 1;
+}
+.chip-icon {
+  width: 100%;
+  height: 100%;
+}
+.chip[data-provider="claude"] {
+  color: #d97757;
+}
+.chip[data-provider="codex"] {
+  color: #d946ef;
+}
+.chip[data-provider="kimi"] {
+  color: #3b82f6;
+}
+.chip[data-provider="pi"] {
+  color: #0ea514;
+}
+.chip[data-provider="omp"] {
+  color: #f5f0ea;
+}
+.chip[data-provider="zcode"] {
+  color: #eab308;
+}
+.chip[data-provider="deepseek"] {
+  color: #2dd4bf;
+}
+.chip[data-provider="grok"] {
+  color: #f472b6;
+}
+.chip[data-provider="qwen"] {
+  color: #ef4444;
+}
+.chip[data-provider="evener"] {
+  color: #a3e635;
+}
+.unread-dot {
+  position: absolute;
+  top: -0.833cqh;
+  right: -0.234cqw;
+  width: 0.703cqw;
+  height: 0.703cqw;
+  border-radius: 50%;
+  background: #ffb020;
+  border: 0.117cqw solid #1c2430;
+}
+.sub-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.313cqw;
+  padding: 0.417cqh 0.391cqw 0.417cqh 0.313cqw;
+  border: max(1px, 0.0586cqw) solid rgb(167 139 250 / 0.45);
+  border-radius: 0.313cqw;
+  color: #94a3b8;
+  font-size: 0.781cqw;
+}
+.sub-pill::before {
+  content: "";
+  flex: none;
+  width: 0.508cqw;
+  height: 0.508cqw;
+  border: 0.098cqw solid #a78bfa;
+  border-radius: 50%;
+}
+.cont-tag {
+  flex: none;
+  padding: 0.417cqh 0.391cqw;
+  border: max(1px, 0.0586cqw) solid rgb(167 139 250 / 0.45);
+  border-radius: 0.313cqw;
+  color: #a78bfa;
+  font-size: 0.781cqw;
+  white-space: nowrap;
+}
+.chip.paseo {
+  box-shadow:
+    0 0 0 0.078cqw #1c2430,
+     0 0 0 0.195cqw #a78bfa;
+}
+.card.status-working.quiet .chip.paseo {
+  box-shadow:
+    0 0 0 0.078cqw #171e28,
+    0 0 0 0.195cqw #a78bfa;
+}
+.chip.roborev {
+  box-shadow:
+    0 0 0 0.078cqw #1c2430,
+     0 0 0 0.195cqw #22d3ee;
+}
+.card.status-working.quiet .chip.roborev {
+  box-shadow:
+    0 0 0 0.078cqw #171e28,
+    0 0 0 0.195cqw #22d3ee;
+}
+.card.sub .chip {
+  width: 1.25cqw;
+  height: 1.25cqw;
+  border-radius: 0.313cqw;
+  font-size: 1.172cqw;
+  opacity: 0.85;
+}
+.card.sub .card-title {
+  color: #94a3b8;
+  font-size: 1.016cqw;
+  font-weight: 550;
+}
+.card.sub .card-meta {
+  margin-left: 1.797cqw;
+  color: rgb(148 163 184 / 0.85);
+  font-size: 0.781cqw;
+}
+.card.sub .status-word {
+  color: rgb(148 163 184 / 0.8);
+  font-size: 0.781cqw;
+}
+.card.sub .cardtimer {
+  color: #94a3b8;
+  font-size: 0.938cqw;
+  font-weight: 600;
+}
+.card.sub .cardgap,
+.card.sub .cardage {
+  font-size: 0.781cqw;
+}
+.card.sub .status-dot {
+  width: 0.43cqw;
+  height: 0.43cqw;
+}
+.card.status-working.quiet {
+  background: #171e28;
+  border-left-color: transparent;
+  box-shadow: inset 0.078cqw 0 0 #55647a;
+}
+.card.status-working.quiet .card-title {
+  color: #8b9bb0;
+}
+.card.status-working.quiet .status-dot {
+  background: transparent;
+  border: max(1px, 0.078cqw) solid #55647a;
+  animation: none;
+}
+.card.status-working.quiet .unread-dot {
+  border-color: #171e28;
+}
+.quiet-elapsed {
+  color: #5c6b80;
+}
+.quiet-elapsed:empty {
+  display: none;
+}
+.pulse-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgb(32 184 255 / 0.34), transparent 46%);
+  opacity: 0;
+  pointer-events: none;
+}
+.card.status-working:not(.quiet) .status-dot {
+  animation: breath 4s ease-in-out infinite;
+  animation-delay: var(--breath-delay, 0s);
+}
+@keyframes breath {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(0.92);
+  }
+}
+.flag {
+  position: absolute;
+  left: 4%;
+  bottom: 4%;
+  color: #ffb020;
+  font-size: 1.6cqw;
+  font-weight: 700;
+}
+#rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1cqh;
+  background: #10141c;
+  border: 1px solid #232b38;
+  border-radius: 1cqw;
+  padding: 6.111cqh 3.5% 2.222cqh;
+  color: #94a3b8;
+  font-size: 1.3cqw;
+}
+.board-body[data-fullscreen] #rail {
+  padding-top: 3.333cqh;
+}
+.dot {
+  width: 0.5cqw;
+  height: 0.5cqw;
+  border-radius: 50%;
+}
+.dot.ok {
+  background: #4ade80;
+}
+.dot.bad {
+  background: #ff4d67;
+}
+.offline-text {
+  color: #ff4d67;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+}
+.rail-tokens {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+.rail-tokens[data-state="stale"] {
+  opacity: 0.45;
+}
+.tokens-today {
+  color: #e8eef7;
+  font-size: 1.6cqw;
+  font-weight: 650;
+}
+.tokens-yda-sep {
+  color: #475569;
+  font-size: 1cqw;
+  font-weight: 600;
+}
+.tokens-yda {
+  color: #60a5fa;
+  font-size: 1cqw;
+  font-weight: 600;
+}
+.tokens-flow {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.469cqw;
+  margin-top: 1.389cqh;
+}
+.tokens-rate {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.833cqh;
+  width: auto;
+  min-width: 7.422cqw;
+  color: #94a3b8;
+  font-size: 1.2cqw;
+}
+.tokens-rate [data-trend="up"] {
+  color: #4ade80;
+}
+.tokens-rate [data-trend="down"] {
+  color: #ff4d67;
+}
+.rail-token-activity {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 11.667cqh;
+  overflow: visible;
+}
+.rail-token-activity svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.token-activity-bar {
+  fill: #94a3b8;
+  opacity: 0.68;
+}
+.token-activity-bar.current {
+  fill: #20b8ff;
+  opacity: 1;
+}
+.token-activity-yesterday {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.68;
+}
+.token-activity-axis {
+  fill: #cbd5e1;
+  font-size: 20px;
+  font-weight: 600;
+}
+.rail-unread {
+  display: flex;
+  align-items: center;
+  gap: 0.6cqw;
+  margin-top: 1.667cqh;
+  font-size: 1.016cqw;
+}
+.rail-unread.active {
+  color: #ffb020;
+  font-weight: 600;
+}
+.rail-quota-zone {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--quota-provider-gap);
+  min-height: 0;
+}
+.rail-quota {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  --quota-provider-color: #d97757;
+}
+.rail-quota[data-provider="codex"] {
+  --quota-provider-color: #d946ef;
+}
+.rail-quota[data-provider="kimi"] {
+  --quota-provider-color: #3b82f6;
+}
+.rail-quota[data-provider="zai"] {
+  --quota-provider-color: #2dd4bf;
+}
+.rail-quota[data-provider="qwen"] {
+  --quota-provider-color: #ef4444;
+}
+.quota-provider-head {
+  display: flex;
+  align-items: center;
+  gap: calc(0.4296875cqw * var(--quota-scale));
+  min-width: 0;
+  color: #e8eef7;
+  font-size: calc(1.0546875cqw * var(--quota-scale));
+  font-weight: 500;
+  line-height: calc(1.171875cqw * var(--quota-scale));
+}
+.quota-provider-head[data-state="stale"],
+.quota-provider-head[data-state="unavailable"] {
+  opacity: 0.45;
+}
+.quota-group {
+  gap: calc(0.1388889cqh * var(--quota-scale));
+}
+.quota-account-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-left: calc(0.46875cqw * var(--quota-scale));
+}
+.quota-account-stack::before {
+  position: absolute;
+  top: calc(0.2777778cqh * var(--quota-scale));
+  bottom: calc(0.2777778cqh * var(--quota-scale));
+  left: 0;
+  width: max(1px, calc(0.078125cqw * var(--quota-scale)));
+  border-radius: calc(0.1388889cqh * var(--quota-scale));
+  background: var(--quota-provider-color);
+  opacity: 0.55;
+  content: "";
+}
+.quota-account {
+  appearance: none;
+  display: grid;
+  grid-template-columns: calc(1.171875cqw * var(--quota-scale)) minmax(0, calc(2.734375cqw * var(--quota-scale))) minmax(
+      25px,
+      1fr
+    ) max-content;
+  align-items: center;
+  gap: calc(0.46875cqw * var(--quota-scale));
+  width: 100%;
+  height: var(--quota-row-height);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(0.15625cqw * var(--quota-scale));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.quota-account:hover,
+.quota-single-reading:hover {
+  background: #1a2432;
+}
+.quota-account:focus-visible,
+.quota-single-reading:focus-visible {
+  outline: max(1px, 0.078125cqw) solid #60a5fa;
+  outline-offset: max(1px, 0.078125cqw);
+}
+.quota-account[data-historical="true"],
+.quota-single-reading[data-historical="true"] {
+  opacity: 0.52;
+}
+.quota-account-marker {
+  flex: none;
+  width: calc(0.234375cqw * var(--quota-scale));
+  height: calc(0.234375cqw * var(--quota-scale));
+  border-radius: 50%;
+  background: transparent;
+}
+.quota-account-active {
+  background: var(--quota-provider-color);
+}
+.quota-account-label {
+  display: flex;
+  align-items: center;
+  gap: calc(0.1953125cqw * var(--quota-scale));
+  min-width: 0;
+  color: #8798b1;
+  font-size: calc(0.7421875cqw * var(--quota-scale));
+  font-variant-numeric: tabular-nums;
+}
+.quota-head {
+  display: flex;
+  align-items: center;
+  gap: calc(0.4296875cqw * var(--quota-scale));
+  min-width: 0;
+  font-size: calc(1.0546875cqw * var(--quota-scale));
+  line-height: calc(1.171875cqw * var(--quota-scale));
+}
+.quota-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(1.171875cqw * var(--quota-scale));
+  height: calc(1.171875cqw * var(--quota-scale));
+  border-radius: 22%;
+  font-size: calc(1.09375cqw * var(--quota-scale));
+  font-weight: 700;
+  line-height: 1;
+}
+.quota-chip[data-provider="claude"] {
+  color: #d97757;
+}
+.quota-chip[data-provider="codex"] {
+  color: #d946ef;
+}
+.quota-chip[data-provider="kimi"] {
+  color: #3b82f6;
+}
+.quota-chip[data-provider="zai"] {
+  color: #2dd4bf;
+}
+.quota-chip[data-provider="qwen"] {
+  color: #ef4444;
+}
+.quota-right {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: calc(0.2734375cqw * var(--quota-scale));
+  width: max-content;
+  min-width: calc(6.5234375cqw * var(--quota-scale));
+  white-space: nowrap;
+}
+.quota-pct {
+  color: #e8eef7;
+  flex: none;
+  width: calc(2.734375cqw * var(--quota-scale));
+  font-size: calc(0.9765625cqw * var(--quota-scale));
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.quota-note {
+  color: #94a3b8;
+  flex: none;
+  font-size: calc(0.8544921875cqw * var(--quota-scale));
+  font-weight: 400;
+  white-space: nowrap;
+}
+.quota-readout-separator {
+  color: #94a3b8;
+  flex: none;
+  font-size: calc(0.8544921875cqw * var(--quota-scale));
+  font-weight: 400;
+}
+.quota-age-cue {
+  color: #64748b;
+  flex: none;
+  font-size: calc(0.6640625cqw * var(--quota-scale));
+  font-weight: 400;
+}
+.quota-bar {
+  position: relative;
+  min-width: calc(0.9765625cqw * var(--quota-scale));
+  height: calc(0.6944444cqh * var(--quota-scale));
+  border-radius: calc(0.8333333cqh * var(--quota-scale));
+  background: #232b38;
+  overflow: hidden;
+}
+.quota-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+.quota-tick {
+  position: absolute;
+  top: 0;
+  width: max(1px, calc(0.078125cqw * var(--quota-scale)));
+  height: 100%;
+  background: #94a3b8;
+  opacity: 0.55;
+}
+.quota-tag {
+  min-width: 0;
+  overflow: hidden;
+  padding: calc(0.1388889cqh * var(--quota-scale)) calc(0.15625cqw * var(--quota-scale));
+  border-radius: calc(0.1953125cqw * var(--quota-scale));
+  background: #1c2430;
+  color: #94a3b8;
+  font-size: calc(0.6640625cqw * var(--quota-scale));
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quota-tag-placeholder {
+  min-width: 0;
+}
+.quota-account-count {
+  color: #64758c;
+  font-size: calc(0.6640625cqw * var(--quota-scale));
+  font-weight: 400;
+}
+.quota-single-reading {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(0.15625cqw * var(--quota-scale));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.quota-single-reading .quota-tag {
+  flex: none;
+  max-width: calc(3.4375cqw * var(--quota-scale));
+}
+.card.flash {
+  animation: flashblink 0.32s ease-out;
+}
+@keyframes flashblink {
+  0% {
+    box-shadow: inset 0 0 0 1cqw rgb(148 163 184 / 0.9);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+  </style></template>
+  <template data-board-rail>
+<aside id="rail" tabindex="-1"><section class="rail-tokens" data-state="ok"><div class="tokens-today">600M today<span class="tokens-yda-sep"> · </span><span class="tokens-yda">600M yda</span></div>
+<div class="tokens-flow"><div class="tokens-rate"><span data-trend="flat">→ 39M/hr</span><span data-trend="up">↑ 18M/10m</span></div>
+<div class="rail-token-activity"><svg viewBox="0 0 500 84"><text class="token-activity-axis" x="0" y="82" text-anchor="start">12a</text><text class="token-activity-axis" x="250" y="82" text-anchor="middle">12p</text><text class="token-activity-axis" x="500" y="82" text-anchor="end">12a</text><polyline class="token-activity-yesterday" points="10.42,4.00 31.25,8.00 52.08,8.00 72.92,4.00 93.75,8.00 114.58,8.00 135.42,4.00 156.25,8.00 177.08,8.00 197.92,4.00 218.75,8.00 239.58,8.00 260.42,4.00 281.25,8.00 302.08,8.00"></polyline><rect class="token-activity-bar" x="4.42" y="4.00" width="12.00" height="56.00"></rect><rect class="token-activity-bar" x="25.25" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="46.08" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="66.92" y="4.00" width="12.00" height="56.00"></rect><rect class="token-activity-bar" x="87.75" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="108.58" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="129.42" y="4.00" width="12.00" height="56.00"></rect><rect class="token-activity-bar" x="150.25" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="171.08" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="191.92" y="4.00" width="12.00" height="56.00"></rect><rect class="token-activity-bar" x="212.75" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="233.58" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="254.42" y="4.00" width="12.00" height="56.00"></rect><rect class="token-activity-bar" x="275.25" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar" x="296.08" y="8.00" width="12.00" height="52.00"></rect><rect class="token-activity-bar current" x="316.92" y="60.00" width="12.00" height="0.00"></rect></svg>
+</div>
+</div>
+</section>
+<section class="rail-unread active"><span class="dot ok"></span><span>6 unread</span></section>
+<div class="rail-quota-zone" data-density="comfortable" style="--quota-scale: 1.2; --quota-row-height: 5.555555555555555cqh; --quota-provider-gap: 2.2222222222222223cqh;"><section class="rail-quota quota-group" data-provider="claude"><div class="quota-provider-head" data-state="ok"><span class="quota-chip" data-provider="claude"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></svg>
+</span><span>Claude</span><span class="quota-account-count">2 accounts</span></div>
+<div class="quota-account-stack"><button class="quota-account" type="button" data-quota-provider="claude" data-quota-account="claude-swap:1" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker quota-account-active" data-provider="claude"></span><span>1</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 100%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">3h 30m</span><span class="quota-readout-separator">·</span><span class="quota-pct">100%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="claude" data-quota-account="claude-swap:2" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="claude"></span><span>2</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+</div>
+</section>
+<section class="rail-quota quota-group" data-provider="codex"><div class="quota-provider-head" data-state="ok"><span class="quota-chip" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span>Codex</span><span class="quota-account-count">2 accounts</span></div>
+<div class="quota-account-stack"><button class="quota-account" type="button" data-quota-provider="codex" data-quota-account="codexbar:0000000000000000000000000000000000000000000000000000000000000001" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="codex"></span><span>1</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 100%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">3h 30m</span><span class="quota-readout-separator">·</span><span class="quota-pct">100%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="codex" data-quota-account="codexbar:0000000000000000000000000000000000000000000000000000000000000002" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="codex"></span><span>2</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+</div>
+</section>
+<section class="rail-quota quota-single" data-provider="kimi" data-state="ok"><button class="quota-single-reading" type="button" data-quota-provider="kimi" data-state="ok" data-historical="false"><div class="quota-head"><span class="quota-chip" data-provider="kimi"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z"></path><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z"></path></svg>
+</span><span>Kimi</span><span class="quota-tag">session</span><span class="quota-right"><span class="quota-note">5h</span><span class="quota-readout-separator">·</span><span class="quota-pct">100%</span></span></div>
+<div class="quota-bar"><div class="quota-bar-fill" style="width: 100%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+</button>
+</section>
+<section class="rail-quota quota-single" data-provider="zai" data-state="ok"><button class="quota-single-reading" type="button" data-quota-provider="zai" data-state="ok" data-historical="false"><div class="quota-head"><span class="quota-chip" data-provider="zai"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M12.105 2L9.927 4.953H.653L2.83 2h9.276zM23.254 19.048L21.078 22h-9.242l2.174-2.952h9.244zM24 2L9.264 22H0L14.736 2H24z"></path></svg>
+</span><span>GLM</span><span class="quota-tag">session</span><span class="quota-right"><span class="quota-note">2d</span><span class="quota-readout-separator">·</span><span class="quota-pct">72%</span></span></div>
+<div class="quota-bar"><div class="quota-bar-fill" style="width: 72%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+</button>
+</section>
+<section class="rail-quota quota-single" data-provider="qwen" data-state="ok"><button class="quota-single-reading" type="button" data-quota-provider="qwen" data-state="ok" data-historical="false"><div class="quota-head"><span class="quota-chip" data-provider="qwen"><svg class="chip-icon" viewBox="17.5 27.7 135.6 135.6" fill="currentColor" fill-rule="nonzero" aria-hidden="true"><path d="M130.06,43.66h-33.37c0-1.42-.37-2.84-1.1-4.11l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-13.68,23.69c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h64.19c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11Z"></path><path d="M19.75,83.66l16.68,28.9c-1.23.71-2.27,1.74-3.01,3.01l-4.47,7.74c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h27.35c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-32.1-55.59c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-4.47,7.74c-1.47,2.54-1.47,5.67,0,8.22Z"></path><path d="M109.55,159.19l16.68-28.9c1.23.71,2.64,1.1,4.11,1.1h8.93c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-13.68-23.69c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-32.1,55.59c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h8.93c2.94,0,5.65-1.57,7.12-4.11Z"></path></svg>
+</span><span>Qwen</span><span class="quota-tag">session</span><span class="quota-right"><span class="quota-note">3d</span><span class="quota-readout-separator">·</span><span class="quota-pct">83%</span></span></div>
+<div class="quota-bar"><div class="quota-bar-fill" style="width: 83%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+</button>
+</section>
+</div>
+</aside>
+  </template>
+  <template data-dense-quotas>
+<div class="rail-quota-zone" data-density="compact" style="--quota-scale: 1; --quota-row-height: 4.305555555555555cqh; --quota-provider-gap: 1.3888888888888888cqh;"><section class="rail-quota quota-group" data-provider="claude"><div class="quota-provider-head" data-state="ok"><span class="quota-chip" data-provider="claude"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></svg>
+</span><span>Claude</span><span class="quota-account-count">4 accounts</span></div>
+<div class="quota-account-stack"><button class="quota-account" type="button" data-quota-provider="claude" data-quota-account="claude-swap:1" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker quota-account-active" data-provider="claude"></span><span>1</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 100%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">3h 30m</span><span class="quota-readout-separator">·</span><span class="quota-pct">100%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="claude" data-quota-account="claude-swap:2" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="claude"></span><span>2</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="claude" data-quota-account="claude-swap:3" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="claude"></span><span>3</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="claude" data-quota-account="claude-swap:4" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="claude"></span><span>4</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+</div>
+</section>
+<section class="rail-quota quota-group" data-provider="codex"><div class="quota-provider-head" data-state="ok"><span class="quota-chip" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span>Codex</span><span class="quota-account-count">4 accounts</span></div>
+<div class="quota-account-stack"><button class="quota-account" type="button" data-quota-provider="codex" data-quota-account="codexbar:0000000000000000000000000000000000000000000000000000000000000001" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="codex"></span><span>1</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 100%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">3h 30m</span><span class="quota-readout-separator">·</span><span class="quota-pct">100%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="codex" data-quota-account="codexbar:0000000000000000000000000000000000000000000000000000000000000002" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="codex"></span><span>2</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="codex" data-quota-account="codexbar:0000000000000000000000000000000000000000000000000000000000000003" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="codex"></span><span>3</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+<button class="quota-account" type="button" data-quota-provider="codex" data-quota-account="codexbar:0000000000000000000000000000000000000000000000000000000000000004" data-state="ok" data-historical="false"><span class="quota-account-label"><span class="quota-account-marker" data-provider="codex"></span><span>4</span></span><span class="quota-tag">session</span><div class="quota-bar"><div class="quota-bar-fill" style="width: 63%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+<span class="quota-right"><span class="quota-note">4d</span><span class="quota-readout-separator">·</span><span class="quota-pct">63%</span></span></button>
+</div>
+</section>
+<section class="rail-quota quota-single" data-provider="kimi" data-state="ok"><button class="quota-single-reading" type="button" data-quota-provider="kimi" data-state="ok" data-historical="false"><div class="quota-head"><span class="quota-chip" data-provider="kimi"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z"></path><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z"></path></svg>
+</span><span>Kimi</span><span class="quota-tag">session</span><span class="quota-right"><span class="quota-note">5h</span><span class="quota-readout-separator">·</span><span class="quota-pct">100%</span></span></div>
+<div class="quota-bar"><div class="quota-bar-fill" style="width: 100%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+</button>
+</section>
+<section class="rail-quota quota-single" data-provider="zai" data-state="ok"><button class="quota-single-reading" type="button" data-quota-provider="zai" data-state="ok" data-historical="false"><div class="quota-head"><span class="quota-chip" data-provider="zai"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M12.105 2L9.927 4.953H.653L2.83 2h9.276zM23.254 19.048L21.078 22h-9.242l2.174-2.952h9.244zM24 2L9.264 22H0L14.736 2H24z"></path></svg>
+</span><span>GLM</span><span class="quota-tag">session</span><span class="quota-right"><span class="quota-note">2d</span><span class="quota-readout-separator">·</span><span class="quota-pct">72%</span></span></div>
+<div class="quota-bar"><div class="quota-bar-fill" style="width: 72%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+</button>
+</section>
+<section class="rail-quota quota-single" data-provider="qwen" data-state="ok"><button class="quota-single-reading" type="button" data-quota-provider="qwen" data-state="ok" data-historical="false"><div class="quota-head"><span class="quota-chip" data-provider="qwen"><svg class="chip-icon" viewBox="17.5 27.7 135.6 135.6" fill="currentColor" fill-rule="nonzero" aria-hidden="true"><path d="M130.06,43.66h-33.37c0-1.42-.37-2.84-1.1-4.11l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-13.68,23.69c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h64.19c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11Z"></path><path d="M19.75,83.66l16.68,28.9c-1.23.71-2.27,1.74-3.01,3.01l-4.47,7.74c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h27.35c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-32.1-55.59c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-4.47,7.74c-1.47,2.54-1.47,5.67,0,8.22Z"></path><path d="M109.55,159.19l16.68-28.9c1.23.71,2.64,1.1,4.11,1.1h8.93c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-13.68-23.69c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-32.1,55.59c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h8.93c2.94,0,5.65-1.57,7.12-4.11Z"></path></svg>
+</span><span>Qwen</span><span class="quota-tag">session</span><span class="quota-right"><span class="quota-note">3d</span><span class="quota-readout-separator">·</span><span class="quota-pct">83%</span></span></div>
+<div class="quota-bar"><div class="quota-bar-fill" style="width: 83%; background: rgb(74, 222, 128);"></div>
+<span class="quota-tick" style="left: 100%; background: rgb(148, 163, 184);"></span></div>
+</button>
+</section>
+</div>
+  </template>
+  <template data-current-page="0">
+<div id="paging-region">
+        <div id="pager">
+          <div id="board-viewport">
+            <div id="board-track">
+              <div id="board" class="board-grid"><div class="card status-working primary" style="grid-area: 1 / 1; --breath-delay: -0.000s; border-left-color: rgba(32, 183, 254, 0.55); --st: rgb(32 183 254 / 0.5476);"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+<span class="unread-dot"></span></span><span class="card-title one-line">Review the service architecture</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap">quiet 35s</span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:59:25.000Z">35s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 2 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+<span class="unread-dot"></span></span><span class="card-title one-line">Investigate a deployment failure</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 3 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+<span class="unread-dot"></span></span><span class="card-title one-line">Explore the extension interface</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">plugin-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-working primary" style="grid-area: 4 / 1; --breath-delay: -0.000s; border-left-color: rgba(46, 162, 221, 0.482); --st: rgb(46 162 221 / 0.4808);"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+<span class="unread-dot"></span></span><span class="card-title one-line">Compare provider account quotas</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap">quiet 2m</span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:57:04.000Z">2m 56s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 5 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+<span class="unread-dot"></span></span><span class="card-title one-line">Design compact account meters</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 6 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+<span class="unread-dot"></span></span><span class="card-title one-line">Trace session status updates</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">plugin-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-working primary" style="grid-area: 1 / 2; --breath-delay: -0.000s; border-left-color: rgba(59, 142, 188, 0.416); --st: rgb(59 142 188 / 0.4141);"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Review the service architecture</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap">quiet 5m</span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:54:43.000Z">5m 17s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 2 / 2; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Investigate a deployment failure</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 3 / 2; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Explore the extension interface</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">plugin-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-working primary" style="grid-area: 4 / 2; --breath-delay: -0.000s; border-left-color: rgba(72, 121, 155, 0.35); --st: rgb(72 121 155 / 0.3473);"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Compare provider account quotas</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap">quiet 7m</span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:52:22.000Z">7m 38s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 5 / 2; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Design compact account meters</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 6 / 2; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Trace session status updates</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">plugin-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+</div>
+
+            </div>
+
+            <button id="return-band" type="button" aria-label="Previous page" data-present="false"></button>
+
+          </div>
+
+          <button id="peek-band" type="button" aria-label="Next page" data-present="true"><div class="sliver" data-status="working" style="grid-row: 1;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 2;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 3;"></div>
+<div class="sliver" data-status="working" style="grid-row: 4;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 5;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 6;"></div>
+</button>
+
+        </div>
+
+        <nav id="pips" data-present="true"><button type="button" class="pip current" aria-label="Page 1" aria-current="page"><span class="pip-dot"></span></button>
+<button type="button" class="pip" aria-label="Page 2"><span class="pip-dot"><span class="pip-mini" data-kind="working"></span></span></button>
+</nav>
+
+      </div>
+  </template>
+  <template data-current-page="1">
+<div id="paging-region">
+        <div id="pager">
+          <div id="board-viewport">
+            <div id="board-track">
+              <div id="board" class="board-grid"><div class="card status-working primary" style="grid-area: 1 / 1; --breath-delay: -0.000s; border-left-color: rgba(85, 100, 122, 0.282); --st: rgb(85 100 122 / 0.2805);"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Review the service architecture</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap">quiet 9m</span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:50:01.000Z">9m 59s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 2 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Investigate a deployment failure</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 3 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Explore the extension interface</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">plugin-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-working primary quiet" style="grid-area: 4 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Compare provider account quotas</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed">quiet 12m</span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap"></span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:47:40.000Z">12m 20s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 5 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Design compact account meters</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 6 / 1; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Trace session status updates</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">plugin-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-working primary quiet" style="grid-area: 1 / 2; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Review the service architecture</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">sample-app</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed">quiet 14m</span><span class="meta-right"></span></div>
+<div class="card-status"><span class="cardgap"></span><span class="status-word">working</span><span class="cardtimer" data-since="2030-01-01T22:45:19.000Z">14m 41s</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+<div class="card status-idle primary" style="grid-area: 2 / 2; --breath-delay: -0.000s;"><div class="card-head"><span class="chip paseo" data-provider="codex"><svg class="chip-icon" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>
+</span><span class="card-title one-line">Investigate a deployment failure</span></div>
+<div class="card-meta"><span class="meta-item">6-astra</span><span class="meta-item">infra-demo</span><span class="meta-item activity">Read · src/example.ts</span><span class="meta-item quiet-elapsed"></span><span class="meta-right"></span></div>
+<div class="card-status"><span class="status-word">idle</span><span class="status-dot"></span></div>
+<span class="pulse-overlay"></span></div>
+</div>
+
+            </div>
+
+            <button id="return-band" type="button" aria-label="Previous page" data-present="true"><div class="sliver" data-status="working" style="grid-row: 1;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 2;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 3;"></div>
+<div class="sliver" data-status="working" style="grid-row: 4;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 5;"></div>
+<div class="sliver" data-status="idle" style="grid-row: 6;"></div>
+</button>
+
+          </div>
+
+          <button id="peek-band" type="button" aria-label="Next page" data-present="false"></button>
+
+        </div>
+
+        <nav id="pips" data-present="true"><button type="button" class="pip" aria-label="Page 1"><span class="pip-dot"><span class="pip-mini" data-kind="unread"></span></span></button>
+<button type="button" class="pip current" aria-label="Page 2" aria-current="page"><span class="pip-dot"></span></button>
+</nav>
+
+      </div>
+  </template>
+  <template data-duo-sessions>
+    <section class="duo-sessions" aria-label="Session cards">
+      <div class="duo-heading"><h2>Sessions</h2><span class="session-range"></span></div>
+      <div id="board" class="board-grid"></div>
+    </section>
+  </template>
+  <template data-stage-skin><style>
+    :host { display: block; width: 100%; }
+    .board-canvas { position: absolute; top: 0; left: 0; container-type: size; transform-origin: top left; }
+    .board-body { width: 100%; height: 100%; color-scheme: dark; overflow: hidden; }
+    .board-body .card, .board-body [data-quota-provider] { cursor: default; }
+    .board-body *, .board-body *::before, .board-body *::after { animation-play-state: paused !important; }
+
+    .duo #strip { grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); gap: 18px; padding: 20px; }
+    .duo-sessions { display: grid; grid-template-rows: auto 1fr; min-height: 0; gap: 14px; min-width: 0; }
+    .duo-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .duo-heading h2, .duo .usage-heading { margin: 0; font-size: 23px; line-height: 1.25; font-weight: 600; color: #e8eef7; }
+    .duo .session-range { color: #a7b4c5; font-size: 19px; font-variant-numeric: tabular-nums; }
+    .board-body.duo .board-grid { padding: 0; }
+    .duo .board-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 11px; }
+    .duo .card { grid-template-columns: minmax(0, 1fr) auto; padding: 0 18px; border-radius: 9px; column-gap: 12px; row-gap: 12px; }
+    .duo .card-head { grid-column: 1 / -1; gap: 14px; }
+    .duo .chip { width: 32px; height: 32px; }
+    .duo .card-title { font-size: 28px; line-height: 1.18; }
+    .duo .card-meta { grid-column: 1; margin-left: 46px; font-size: 18px; }
+    .duo .meta-item.activity { font-size: 16px; }
+    .duo .card-status { grid-row: 2; grid-column: 2; gap: 6px; }
+    .duo .status-word, .duo .cardtimer { font-size: 18px; }
+    .duo .cardgap, .duo .cardage { font-size: 16px; }
+    .duo .status-dot { width: 9px; height: 9px; }
+    .board-body.duo #rail { padding: 17px 20px 20px; }
+    .duo #rail { justify-content: flex-start; gap: 13px; min-width: 0; min-height: 0; border-radius: 12px; }
+    .duo .rail-tokens { gap: 7px; }
+    .duo .tokens-today { font-size: 32px; }
+    .duo .tokens-yda, .duo .tokens-yda-sep { font-size: 21px; }
+    .duo .tokens-flow { flex-direction: column-reverse; align-items: stretch; gap: 8px; margin-top: 3px; }
+    .duo .rail-token-activity { flex: none; height: 76px; }
+    .duo .tokens-rate { flex-direction: row; gap: 24px; align-items: baseline; font-size: 21px; }
+    .duo .rail-unread { margin: 2px 0 1px; gap: 9px; font-size: 20px; }
+    .duo .rail-quota-zone { --quota-scale: 1.75 !important; --quota-row-height: 52px !important; --quota-provider-gap: 24px !important; }
+    .duo .rail-quota-zone[data-density="compact"] { --quota-row-height: 42px !important; --quota-provider-gap: 14px !important; }
+    .duo .quota-account-count { color: #97a9bf; }
+    .duo .quota-bar { height: 8px; }
+    .duo .quota-account-label { font-size: 18px; }
+  </style></template>
+</div>
+<style>
+  #dealerboard-duo-comparison { color: var(--foreground, CanvasText); font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  #dealerboard-duo-comparison [hidden] { display: none !important; }
+  #dealerboard-duo-comparison .comparison-toolbar, #dealerboard-duo-comparison .comparison-footer,
+  #dealerboard-duo-comparison figcaption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 15px; }
+  #dealerboard-duo-comparison .comparison-choices, #dealerboard-duo-comparison .comparison-browse,
+  #dealerboard-duo-comparison .comparison-zoom, #dealerboard-duo-comparison .comparison-density { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #dealerboard-duo-comparison .comparison-pair { margin-top: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  #dealerboard-duo-comparison:not([data-view="compare"]) .comparison-pair { grid-template-columns: minmax(0, 1fr); max-width: var(--inspection-width); }
+  #dealerboard-duo-comparison figure { margin: 0; min-width: 0; }
+  #dealerboard-duo-comparison figcaption { margin-bottom: 8px; }
+  #dealerboard-duo-comparison figcaption h3 { margin: 0; font-weight: 600; }
+  #dealerboard-duo-comparison figcaption span, #dealerboard-duo-comparison .comparison-dimensions { color: var(--muted-foreground, GrayText); font-size: .88em; }
+  #dealerboard-duo-comparison .board-frame { position: relative; width: 100%; overflow: hidden; }
+  #dealerboard-duo-comparison .board-mount { position: relative; width: 100%; aspect-ratio: var(--receiver-ratio); overflow: hidden; background: #121214; }
+  #dealerboard-duo-comparison[data-zoom="actual"] .board-frame { overflow: auto; }
+  #dealerboard-duo-comparison[data-zoom="actual"] .board-mount { width: var(--inspection-width); }
+  #dealerboard-duo-comparison .comparison-footer { margin-top: 14px; }
+  #dealerboard-duo-comparison output { font-variant-numeric: tabular-nums; }
+  @media (max-width: 630px) { #dealerboard-duo-comparison .comparison-pair { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<script>
+(() => {
+  const root = document.getElementById("dealerboard-duo-comparison");
+  // Window view fits the source Mac window inside the receiver's encoded canvas.
+  const receiver = { width: 2852, height: 2006 };
+  const portableWindow = { width: receiver.width / 2, height: receiver.height / 2 };
+  root.style.setProperty("--receiver-ratio", receiver.width + " / " + receiver.height);
+  root.style.setProperty("--inspection-width", portableWindow.width + "px");
+  const template = (selector) => root.querySelector(selector).content;
+  const stripPages = [...root.querySelectorAll("template[data-current-page]")].map(t => t.content);
+  const sampleCards = stripPages.flatMap(page => [...page.querySelectorAll("#board > .card")]);
+  const pageSize = { current: 12, duo: 6 };
+  let batch = 0;
+  let view = "compare";
+
+  function freezeReadouts(surface) {
+    for (const button of surface.querySelectorAll("button")) {
+      const reading = document.createElement("div");
+      reading.className = button.className;
+      for (const attr of button.attributes) if (attr.name.startsWith("data-")) reading.setAttribute(attr.name, attr.value);
+      reading.append(...button.childNodes);
+      button.replaceWith(reading);
+    }
+  }
+
+  function mount(figure) {
+    const kind = figure.dataset.layout;
+    const host = figure.querySelector(".board-mount");
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.append(template("[data-board-skin]").cloneNode(true), template("[data-stage-skin]").cloneNode(true));
+    const canvas = document.createElement("div");
+    canvas.className = "board-canvas";
+    const source = kind === "current" ? { width: 2560, height: 720 } : portableWindow;
+    canvas.style.width = source.width + "px";
+    canvas.style.height = source.height + "px";
+    const body = document.createElement("div");
+    body.className = "board-body " + kind;
+    const strip = document.createElement("div");
+    strip.id = "strip";
+    const rail = template("[data-board-rail]").querySelector("#rail").cloneNode(true);
+    freezeReadouts(rail);
+    if (kind === "duo") {
+      strip.append(template("[data-duo-sessions]").cloneNode(true));
+      const heading = document.createElement("h2");
+      heading.className = "usage-heading";
+      heading.textContent = "Usage";
+      rail.prepend(heading);
+    }
+    strip.append(rail);
+    body.append(strip);
+    canvas.append(body);
+    shadow.append(canvas);
+    function resize() {
+      const { width, height } = host.getBoundingClientRect();
+      if (!width || !height) return;
+      const scale = Math.min(width / source.width, height / source.height);
+      canvas.style.left = (width - source.width * scale) / 2 + "px";
+      canvas.style.top = (height - source.height * scale) / 2 + "px";
+      canvas.style.transform = "scale(" + scale + ")";
+    }
+    new ResizeObserver(resize).observe(host);
+    resize();
+    return { kind, strip, figure, resize };
+  }
+
+  const screens = [...root.querySelectorAll("figure")].map(mount);
+  const zoom = root.querySelector(".comparison-zoom input");
+  const dense = root.querySelector(".comparison-density input");
+  const choiceButtons = root.querySelectorAll("[data-view-choice]");
+  const lastBatch = Math.ceil(sampleCards.length / pageSize.duo) - 1;
+
+  function paint() {
+    const first = batch * pageSize.duo;
+    const last = Math.min(first + pageSize.duo, sampleCards.length);
+    root.dataset.view = view;
+    root.dataset.zoom = view !== "compare" && zoom.checked ? "actual" : "fit";
+    zoom.parentElement.hidden = view === "compare";
+    for (const button of choiceButtons) button.setAttribute("aria-pressed", String(button.dataset.viewChoice === view));
+    for (const screen of screens) {
+      screen.figure.hidden = view !== "compare" && view !== screen.kind;
+      const quotas = screen.strip.querySelector(".rail-quota-zone");
+      if (quotas.dataset.density !== (dense.checked ? "compact" : "comfortable")) {
+        const source = template(dense.checked ? "[data-dense-quotas]" : "[data-board-rail]");
+        const replacement = source.querySelector(".rail-quota-zone").cloneNode(true);
+        freezeReadouts(replacement);
+        quotas.replaceWith(replacement);
+      }
+      if (screen.kind === "current") {
+        const page = Math.floor(first / pageSize.current);
+        if (screen.strip.dataset.page !== String(page)) {
+          screen.strip.querySelector("#paging-region")?.remove();
+          const region = stripPages[page].querySelector("#paging-region").cloneNode(true);
+          region.querySelectorAll("#pips button").forEach((button, index) => {
+            button.addEventListener("click", () => setBatch(index * pageSize.current / pageSize.duo));
+          });
+          region.querySelector("#return-band").addEventListener("click", () => setBatch((page - 1) * 2));
+          region.querySelector("#peek-band").addEventListener("click", () => setBatch((page + 1) * 2));
+          screen.strip.prepend(region);
+          screen.strip.dataset.page = String(page);
+        }
+      } else {
+        const cards = sampleCards.slice(first, last).map((source, row) => {
+          const card = source.cloneNode(true);
+          card.style.gridColumn = "1";
+          card.style.gridRow = String(row + 1);
+          return card;
+        });
+        screen.strip.querySelector("#board").replaceChildren(...cards);
+        screen.strip.querySelector(".session-range").textContent = (first + 1) + "–" + last + " of " + sampleCards.length;
+      }
+      screen.resize();
+    }
+    const currentOnly = view === "current";
+    const position = currentOnly ? Math.floor(first / pageSize.current) * pageSize.current : first;
+    const end = Math.min(position + (currentOnly ? pageSize.current : pageSize.duo), sampleCards.length);
+    root.querySelector("output").textContent = "Sessions " + (position + 1) + "–" + end + " of " + sampleCards.length;
+    root.querySelector('[data-step="-1"]').disabled = position === 0;
+    root.querySelector('[data-step="1"]').disabled = end === sampleCards.length;
+  }
+  function save() {
+    window.openai?.setWidgetState?.({ modelContent: { layout: view }, privateContent: { batch, actualSize: zoom.checked, dense: dense.checked } })?.catch(() => {});
+  }
+  function setBatch(next) {
+    batch = Math.min(lastBatch, Math.max(0, next));
+    paint();
+    save();
+  }
+  function restore(state) {
+    const selected = state?.modelContent?.layout;
+    if (["compare", "current", "duo"].includes(selected)) view = selected;
+    const savedBatch = state?.privateContent?.batch;
+    if (Number.isInteger(savedBatch)) batch = Math.min(lastBatch, Math.max(0, savedBatch));
+    if (typeof state?.privateContent?.actualSize === "boolean") zoom.checked = state.privateContent.actualSize;
+    if (typeof state?.privateContent?.dense === "boolean") dense.checked = state.privateContent.dense;
+    paint();
+  }
+  for (const button of choiceButtons) button.addEventListener("click", () => {
+    view = button.dataset.viewChoice;
+    paint();
+    save();
+  });
+  zoom.addEventListener("change", () => { paint(); save(); });
+  dense.addEventListener("change", () => { paint(); save(); });
+  for (const button of root.querySelectorAll("[data-step]")) button.addEventListener("click", () => {
+    const step = Number(button.dataset.step);
+    const perPage = view === "current" ? pageSize.current / pageSize.duo : 1;
+    setBatch((Math.floor(batch / perPage) + step) * perPage);
+  });
+  window.addEventListener("openai:set_globals", event => {
+    if (event.detail?.globals?.widgetState) restore(event.detail.globals.widgetState);
+  });
+  restore(window.openai?.widgetState);
+})();
+</script>
+
+</main></body>
+</html>
