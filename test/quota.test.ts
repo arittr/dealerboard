@@ -57,7 +57,7 @@ const FIXTURE_BY_PROVIDER: Record<string, string> = {
   alibabatokenplan: "codexbar-qwen.json",
   antigravity: "codexbar-antigravity.json",
 };
-const ALL_PROVIDERS = ["claude", "codex", "kimi", "zai", "qwen", "agy"] as const;
+const ALL_PROVIDERS = ["claude", "codex", "kimi", "qwen", "agy", "zai"] as const;
 
 describe("createQuotaCollector", () => {
   let tempDir: string;
@@ -704,7 +704,7 @@ describe("createQuotaCollector", () => {
     ]);
     // Grouped claude is served by the cswap read — no codexbar claude probe.
     expect(harness.calls).toEqual(
-      (["codex", "kimi", "zai", "qwen", "agy"] as const).map((provider) => [
+      (["codex", "kimi", "qwen", "agy", "zai"] as const).map((provider) => [
         "usage",
         "--provider",
         CODEXBAR_PROVIDER_ARGS[provider],
@@ -1086,7 +1086,7 @@ describe("createQuotaCollector", () => {
     harness.omit("kimi");
     await createQuotaCollector(harness.deps).pollNow();
     const snapshot = parseQuotaSnapshot(JSON.parse(harness.writes()[0] ?? ""));
-    expect(Object.keys(snapshot.providers)).toEqual(["claude", "codex", "zai", "qwen", "agy"]);
+    expect(Object.keys(snapshot.providers)).toEqual(["claude", "codex", "qwen", "agy", "zai"]);
   });
 
   test("the widget snapshot rescues a provider whose CLI probe fails", async () => {
@@ -1534,9 +1534,9 @@ describe("createQuotaCollector", () => {
     expect(sequence.slice(1)).toEqual([
       "codexbar:codex",
       "codexbar:kimi",
-      "codexbar:zai",
       "codexbar:alibabatokenplan",
       "codexbar:antigravity",
+      "codexbar:zai",
     ]);
   });
 

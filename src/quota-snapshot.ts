@@ -33,7 +33,7 @@ export const capQuotaExtraWindowLabel = (label: string): string => {
     .trimEnd()}…`;
 };
 
-export const QUOTA_PROVIDER_KEYS = ["claude", "codex", "kimi", "zai", "qwen", "agy"] as const;
+export const QUOTA_PROVIDER_KEYS = ["claude", "codex", "kimi", "qwen", "agy", "zai"] as const;
 
 export type QuotaProviderKey = (typeof QUOTA_PROVIDER_KEYS)[number];
 

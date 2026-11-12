@@ -324,7 +324,7 @@ describe("reduceQuotaRead", () => {
       read({ agy: quota(), qwen: quota(), zai: quota(), kimi: quota(), codex: quota(), claude: quota() }),
       NOW,
     );
-    expect(panels.map((panel) => panel.provider)).toEqual(["claude", "codex", "kimi", "zai", "qwen", "agy"]);
+    expect(panels.map((panel) => panel.provider)).toEqual(["claude", "codex", "kimi", "qwen", "agy", "zai"]);
   });
 });
 
