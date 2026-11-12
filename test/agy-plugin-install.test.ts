@@ -88,7 +88,9 @@ describe("installAgyPlugin", () => {
     const expectedCommand = `"${EXEC_WITH_SPACES}" event agy`;
     expect(hooks.dealerboard.SessionStart[0]?.command).toBe(expectedCommand);
     expect(hooks.dealerboard.PreInvocation[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.PreToolUse[0]?.matcher).toBe("ask_question");
     expect(hooks.dealerboard.PreToolUse[0]?.hooks[0]?.command).toBe(expectedCommand);
+    expect(hooks.dealerboard.PostToolUse[0]?.matcher).toBe("*");
     expect(hooks.dealerboard.PostToolUse[0]?.hooks[0]?.command).toBe(expectedCommand);
     expect(hooks.dealerboard.Stop[0]?.command).toBe(expectedCommand);
 

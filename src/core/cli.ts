@@ -213,9 +213,20 @@ const parseGestureWatermark = (arg: string | undefined): GestureWatermark | null
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : "unknown error");
 
+const isAgyAskQuestionPreToolUse = (payload: Record<string, unknown>): boolean => {
+  const hookEventName = payload["hookEventName"] ?? payload["hook_event_name"];
+  if (hookEventName !== "PreToolUse") {
+    return false;
+  }
+  const toolCall = payload["toolCall"];
+  const toolName = isRecord(toolCall) ? toolCall["name"] : (payload["tool_name"] ?? payload["toolName"]);
+  return toolName === "ask_question";
+};
+
 const runEvent = async (args: readonly string[], deps: ResolvedDependencies): Promise<number> => {
   const providerArg = args[0];
   const emitAgyHookResult = providerArg === "agy";
+  let agyHookStdout = "{}\n";
   const report = (record: Omit<DiagnosticRecord, "timestamp" | "component">): void => {
     try {
       deps.diagnostics({ timestamp: deps.now(), component: DIAGNOSTIC_COMPONENT, ...record });
@@ -256,6 +267,9 @@ const runEvent = async (args: readonly string[], deps: ResolvedDependencies): Pr
       if (!isRecord(payload)) {
         report({ code: "invalid_input", provider: providerArg });
         return 0;
+      }
+      if (emitAgyHookResult && isAgyAskQuestionPreToolUse(payload)) {
+        agyHookStdout = '{"decision":"allow"}\n';
       }
 
       const events = decodeNativeHook(providerArg, payload, deps.now());
@@ -343,11 +357,12 @@ const runEvent = async (args: readonly string[], deps: ResolvedDependencies): Pr
     }
     return 0;
   } finally {
-    // Antigravity (`agy`) parses hook stdout as HookResult JSON and treats empty
-    // stdout as malformed JSON; observe-only hooks must emit `{}` on every exit.
+    // Antigravity (`agy`) parses hook stdout as HookResult JSON (`{}` for
+    // SessionStart/PreInvocation/PostToolUse/Stop, `{"decision":"allow"}` for
+    // PreToolUse on `ask_question`) and treats empty stdout as malformed JSON.
     if (emitAgyHookResult) {
       try {
-        deps.stdout("{}\n");
+        deps.stdout(agyHookStdout);
       } catch {
         // Broken pipe must never break the fail-open event path.
       }

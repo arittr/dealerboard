@@ -874,6 +874,36 @@ describe("event ingress", () => {
     expect(dbThrows.stderr()).toBe("");
     expect(dbThrows.diagnostics.map((d) => d.code)).toEqual(["internal_error"]);
 
+    const preAskQuestion = makeHarness({
+      stdin: stdinOf(
+        JSON.stringify({
+          hookEventName: "PreToolUse",
+          conversationId: "conv-1",
+          toolCall: { id: "t1", name: "ask_question", args: {} },
+        }),
+      ),
+      openDatabase: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(await runCli(["event", "agy"], preAskQuestion.deps)).toBe(0);
+    expect(preAskQuestion.stdout()).toBe('{"decision":"allow"}\n');
+    expect(preAskQuestion.stderr()).toBe("");
+    expect(preAskQuestion.diagnostics.map((d) => d.code)).toEqual(["internal_error"]);
+
+    const preOtherTool = makeHarness({
+      stdin: stdinOf(
+        JSON.stringify({
+          hookEventName: "PreToolUse",
+          conversationId: "conv-1",
+          toolCall: { id: "t2", name: "run_command", args: {} },
+        }),
+      ),
+    });
+    expect(await runCli(["event", "agy"], preOtherTool.deps)).toBe(0);
+    expect(preOtherTool.stdout()).toBe("{}\n");
+    expect(preOtherTool.stderr()).toBe("");
+
     const claudeEmpty = makeHarness({ stdin: stdinOf("{}") });
     expect(await runCli(["event", "claude"], claudeEmpty.deps)).toBe(0);
     expect(claudeEmpty.stdout()).toBe("");

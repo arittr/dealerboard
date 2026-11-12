@@ -1055,11 +1055,13 @@ refuses to overwrite any existing `plugin.json` or standalone `hooks.json` that
 lacks that managed marker.
 
 The managed `hooks.json` registers five Antigravity lifecycle hooks —
-`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` — each
-with `timeout: 5` (5 seconds). Because Antigravity parses `stdout` from
-command hooks as JSON, `dealerboard event agy` guarantees `{}\n` on `stdout` and
-empty `stderr` with exit code `0` on every invocation (including invalid or
-oversize stdin), remaining strictly observe-only.
+`SessionStart`, `PreInvocation`, `PreToolUse` (`matcher: "ask_question"`),
+`PostToolUse` (`matcher: "*"`), and `Stop` — each with `timeout: 5` (5 seconds).
+Because Antigravity parses `stdout` from command hooks as JSON, `dealerboard
+event agy` guarantees `{"decision":"allow"}\n` for `ask_question` `PreToolUse`
+(so the question prompt proceeds without touching any other tool's permission
+policy) and `{}\n` on `stdout` across every other exit path, with empty `stderr`
+and exit code `0`.
 
 ### Behavior to expect
 
