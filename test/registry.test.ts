@@ -12,6 +12,7 @@ import {
   clearAllSessions,
   clearSession,
   listSessions,
+  listTitleTargets,
   pruneStaleSessions,
   sweepExpiredResults,
   syncPaseoStates,
@@ -3344,5 +3345,31 @@ describe("Antigravity subagent lifecycle and 1h stale lease", () => {
 
     // Repeat identical pass is completely idempotent (0 changes).
     expect(syncPaseoStates(db, [agyState, claudeState])).toBe(0);
+  });
+
+  test("listTitleTargets includes active agy child rows with isSubagent: true alongside top-level rows", () => {
+    applyRegistryEvents(db, [
+      start("agy-root", { provider: "agy", transcriptPath: "/tmp/root.jsonl", at: at(1) }),
+      {
+        kind: "SubagentStart",
+        provider: "agy",
+        sessionId: "agy-child",
+        parentSessionId: "agy-root",
+        title: "researcher",
+        project: "dealerboard",
+        transcriptPath: "/tmp/child.jsonl",
+        model: "gemini-3.1-pro",
+        observedAt: at(2),
+      },
+      start("claude-root", { provider: "claude", at: at(3) }),
+      subStart("claude-child", "claude-root", { provider: "claude", at: at(4) }),
+    ]);
+
+    const targets = listTitleTargets(db);
+    expect(targets.map((t) => ({ provider: t.provider, sessionId: t.sessionId, isSubagent: t.isSubagent }))).toEqual([
+      { provider: "agy", sessionId: "agy-child", isSubagent: true },
+      { provider: "agy", sessionId: "agy-root", isSubagent: false },
+      { provider: "claude", sessionId: "claude-root", isSubagent: false },
+    ]);
   });
 });

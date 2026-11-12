@@ -69,6 +69,8 @@ export type SessionFactsResolverDependencies = {
   kimiIndexPath: string;
   /** zcode's SQLite store; resolved by the caller (ZCODE_HOME override lives in cli.ts). */
   zcodeDatabasePath: string;
+  /** Antigravity's WAL SQLite summary store (`~/.gemini/antigravity-cli/conversation_summaries.db`). */
+  agyDatabasePath?: string;
   /** grok's sessions directory; resolved by the caller (GROK_HOME override lives in cli.ts). */
   grokSessionsRoot: string;
   statPath?: (path: string) => Promise<FileStat | null>;
@@ -488,6 +490,102 @@ const kimiActivityFromTail = (tail: string): string | null =>
     return (isRecord(event["args"]) ? activityCategoryFrom(event["args"]) : null) ?? "Tool";
   });
 
+const AGY_FILE_KEYS = ["Path", "TargetFile", "AbsolutePath", "file_path", "path"] as const;
+const AGY_COMMAND_KEYS = ["CommandLine", "command", "cmd"] as const;
+const AGY_SEARCH_KEYS = ["Query", "SearchPath", "Pattern", "query", "pattern"] as const;
+const AGY_URL_KEYS = ["Url", "url"] as const;
+
+const hasNonEmptyAgyArg = (args: Record<string, unknown>, keys: readonly string[]): boolean => {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === "string" && value.length > 0 && value !== "null" && value !== '""') {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * The last tool call in an Antigravity `transcript.jsonl` tail: `PLANNER_RESPONSE`
+ * records carry `tool_calls` arrays whose `args` record JSON-serialized values
+ * keyed by parameter name. Only a fixed semantic category crosses the wire;
+ * argument contents stay local.
+ */
+export const agyActivityFromTail = (tail: string): string | null => {
+  const lines = tail.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    if (line === undefined || line.length === 0 || !line.includes("PLANNER_RESPONSE")) {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isRecord(parsed) || parsed["type"] !== "PLANNER_RESPONSE" || !Array.isArray(parsed["tool_calls"])) {
+      continue;
+    }
+    const calls = parsed["tool_calls"];
+    for (let callIndex = calls.length - 1; callIndex >= 0; callIndex -= 1) {
+      const call = calls[callIndex];
+      if (!isRecord(call) || typeof call["name"] !== "string" || call["name"].length === 0) {
+        continue;
+      }
+      const args = isRecord(call["args"]) ? call["args"] : null;
+      if (args !== null) {
+        if (hasNonEmptyAgyArg(args, AGY_FILE_KEYS)) return "File";
+        if (hasNonEmptyAgyArg(args, AGY_COMMAND_KEYS)) return "Command";
+        if (hasNonEmptyAgyArg(args, AGY_SEARCH_KEYS)) return "Search";
+        if (hasNonEmptyAgyArg(args, AGY_URL_KEYS)) return "Request";
+      }
+      return "Tool";
+    }
+  }
+  return null;
+};
+
+const AGY_TITLE_QUERY = "SELECT title FROM conversation_summaries WHERE conversation_id = ?";
+
+/**
+ * Read Antigravity conversation summaries in one per-pass read-only SQLite
+ * connection. `conversation_summaries.db` runs in WAL mode (`title` starts `""`
+ * at `SessionStart` and updates later in `conversation_summaries.db-wal` without
+ * touching the main `.db` file's stat), so every pass re-queries directly.
+ */
+const readAgyTitles = (databasePath: string | undefined, sessionIds: readonly string[]): Map<string, string> => {
+  if (databasePath === undefined || databasePath.length === 0 || sessionIds.length === 0) {
+    return new Map();
+  }
+  const titles = new Map<string, string>();
+  let db: Database | null = null;
+  try {
+    db = new Database(databasePath, { readonly: true, create: false });
+    const statement = db.query(AGY_TITLE_QUERY);
+    for (const sessionId of sessionIds) {
+      const row = statement.get(sessionId) as { title: unknown } | null;
+      if (row !== null && typeof row.title === "string") {
+        const normalized = row.title.replace(/\s+/gu, " ").trim();
+        if (normalized.length > 0) {
+          titles.set(sessionId, boundTitle(normalized));
+        }
+      }
+    }
+  } catch {
+    return new Map();
+  } finally {
+    if (db !== null) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close failures after reading.
+      }
+    }
+  }
+  return titles;
+};
+
 /**
  * zcode stores auto-generated titles in its own SQLite database. The schema
  * names are pinned by live verification (Task 4 of the P1 plan); if that
@@ -551,6 +649,7 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
   const codexModelCache = new Map<string, FileStat & { model: string | null; activity: string | null }>();
   let kimiIndexCache: (FileStat & { byId: Map<string, string> }) | null = null;
   const kimiWireCache = new Map<string, FileStat & { activity: string | null }>();
+  const agyTranscriptCache = new Map<string, FileStat & { activity: string | null }>();
   const grokCache = new Map<string, FileStat & { title: string | null; model: string | null }>();
   const grokSummaryPaths = new Map<string, string>();
 
@@ -703,6 +802,21 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
     return activity;
   };
 
+  const agyTranscriptActivity = async (path: string): Promise<string | null> => {
+    const stat = await statPath(path);
+    if (stat === null) {
+      return null;
+    }
+    const cached = agyTranscriptCache.get(path);
+    if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.activity;
+    }
+    const tail = await readTail(path, TAIL_BYTES);
+    const activity = tail === null ? null : agyActivityFromTail(tail);
+    agyTranscriptCache.set(path, { ...stat, activity });
+    return activity;
+  };
+
   return {
     resolve: async (targets) => {
       const codexSubagents = await resolveCodexSubagents(
@@ -715,6 +829,7 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
       let codexById: Map<string, string> | null = null;
       let kimiById: Map<string, string> | null = null;
       let zcodeById: Map<string, string> | null = null;
+      let agyById: Map<string, string> | null = null;
       for (const target of targets) {
         let resolvedTitle: string | null = null;
         let resolvedModel: string | null = null;
@@ -743,6 +858,22 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
             targets.filter((candidate) => candidate.provider === "zcode").map((candidate) => candidate.sessionId),
           );
           resolvedTitle = zcodeById.get(target.sessionId) ?? null;
+        } else if (target.provider === "agy") {
+          if (!(target.isSubagent === true && target.title !== null)) {
+            agyById ??= readAgyTitles(
+              dependencies.agyDatabasePath,
+              targets
+                .filter(
+                  (candidate) =>
+                    candidate.provider === "agy" && !(candidate.isSubagent === true && candidate.title !== null),
+                )
+                .map((candidate) => candidate.sessionId),
+            );
+            resolvedTitle = agyById.get(target.sessionId) ?? null;
+          }
+          if (target.transcriptPath !== null) {
+            resolvedActivity = await agyTranscriptActivity(target.transcriptPath);
+          }
         } else if (target.provider === "grok") {
           const facts = await grokFacts(target.sessionId);
           resolvedTitle = facts.title;

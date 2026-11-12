@@ -559,6 +559,7 @@ const resolveDependencies = (dependencies: CliDependencies): ResolvedDependencie
       codexDatabasePath: join(daemonPaths.home, ".codex/state_5.sqlite"),
       kimiIndexPath: join(daemonPaths.home, ".kimi-code/session_index.jsonl"),
       zcodeDatabasePath: join(zcodeRoot, "cli/db/db.sqlite"),
+      agyDatabasePath: join(daemonPaths.home, ".gemini/antigravity-cli/conversation_summaries.db"),
       grokSessionsRoot: join(grokRoot, "sessions"),
     }).resolve;
     const loadPaseoAgentStates = createPaseoAgentStateLoader();
