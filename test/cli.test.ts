@@ -823,6 +823,63 @@ describe("event ingress", () => {
     expect(harness.stderr()).toContain("event <claude|codex|kimi|pi|omp|zcode|deepseek|grok|qwen|evener|agy>");
   });
 
+  test("event agy emits exact {}\\n on stdout and empty stderr across every exit path while non-agy stays silent", async () => {
+    initRegistry();
+
+    const emptyAgy = makeHarness({ stdin: stdinOf("{}") });
+    expect(await runCli(["event", "agy"], emptyAgy.deps)).toBe(0);
+    expect(emptyAgy.stdout()).toBe("{}\n");
+    expect(emptyAgy.stderr()).toBe("");
+    expect(emptyAgy.diagnostics).toEqual([]);
+
+    const badJson = makeHarness({ stdin: stdinOf("{not-json") });
+    expect(await runCli(["event", "agy"], badJson.deps)).toBe(0);
+    expect(badJson.stdout()).toBe("{}\n");
+    expect(badJson.stderr()).toBe("");
+    expect(badJson.diagnostics.map((d) => d.code)).toEqual(["invalid_input"]);
+
+    const nonObject = makeHarness({ stdin: stdinOf(JSON.stringify("not-an-object")) });
+    expect(await runCli(["event", "agy"], nonObject.deps)).toBe(0);
+    expect(nonObject.stdout()).toBe("{}\n");
+    expect(nonObject.stderr()).toBe("");
+    expect(nonObject.diagnostics.map((d) => d.code)).toEqual(["invalid_input"]);
+
+    const oversize = makeHarness({ stdin: stdinOf("x".repeat(MAX_STDIN_BYTES + 1)) });
+    expect(await runCli(["event", "agy"], oversize.deps)).toBe(0);
+    expect(oversize.stdout()).toBe("{}\n");
+    expect(oversize.stderr()).toBe("");
+    expect(oversize.diagnostics.map((d) => d.code)).toEqual(["payload_too_large"]);
+
+    const extraArgs = makeHarness({ stdin: stdinOf("{}") });
+    expect(await runCli(["event", "agy", "extra"], extraArgs.deps)).toBe(0);
+    expect(extraArgs.stdout()).toBe("{}\n");
+    expect(extraArgs.stderr()).toBe("");
+    expect(extraArgs.diagnostics.map((d) => d.code)).toEqual(["invalid_input"]);
+
+    const dbThrows = makeHarness({
+      stdin: stdinOf(
+        JSON.stringify({
+          hookEventName: "SessionStart",
+          conversationId: "conv-1",
+          hook_event_name: "SessionStart",
+          session_id: "conv-1",
+        }),
+      ),
+      openDatabase: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(await runCli(["event", "agy"], dbThrows.deps)).toBe(0);
+    expect(dbThrows.stdout()).toBe("{}\n");
+    expect(dbThrows.stderr()).toBe("");
+    expect(dbThrows.diagnostics.map((d) => d.code)).toEqual(["internal_error"]);
+
+    const claudeEmpty = makeHarness({ stdin: stdinOf("{}") });
+    expect(await runCli(["event", "claude"], claudeEmpty.deps)).toBe(0);
+    expect(claudeEmpty.stdout()).toBe("");
+    expect(claudeEmpty.stderr()).toBe("");
+  });
+
   test("returns zero for extra event arguments", async () => {
     initRegistry();
     const harness = makeHarness({ stdin: stdinOf(startEvent("s1")) });
