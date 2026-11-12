@@ -3302,4 +3302,47 @@ describe("Antigravity subagent lifecycle and 1h stale lease", () => {
     expect(getRow("agy-viewed", "agy")).not.toBeNull();
     expect(getRow("claude-idle", "claude")).not.toBeNull();
   });
+
+  test("syncPaseoStates backfills model when null on top-level rows without overwriting existing non-null models", () => {
+    applyRegistryEvents(db, [
+      start("agy-1", { provider: "agy", model: null, at: at(1) }),
+      start("claude-1", { provider: "claude", model: "claude-opus-4-6[1m]", at: at(1) }),
+    ]);
+
+    const agyState = {
+      provider: "agy" as const,
+      sessionId: "agy-1",
+      agentId: "paseo-agy-1",
+      requiresAttention: false,
+      isSubagent: false,
+      parentAgentId: null,
+      attentionTimestamp: null,
+      updatedAt: at(2),
+      archivedAt: null,
+      title: "AGY Agent",
+      lastStatus: "running" as const,
+      model: "gemini-3.1-pro-high",
+    };
+    const claudeState = {
+      provider: "claude" as const,
+      sessionId: "claude-1",
+      agentId: "paseo-claude-1",
+      requiresAttention: false,
+      isSubagent: false,
+      parentAgentId: null,
+      attentionTimestamp: null,
+      updatedAt: at(2),
+      archivedAt: null,
+      title: "Claude Agent",
+      lastStatus: "running" as const,
+      model: "opus",
+    };
+
+    expect(syncPaseoStates(db, [agyState, claudeState])).toBeGreaterThan(0);
+    expect(getRow("agy-1", "agy")?.model).toBe("gemini-3.1-pro-high");
+    expect(getRow("claude-1", "claude")?.model).toBe("claude-opus-4-6[1m]");
+
+    // Repeat identical pass is completely idempotent (0 changes).
+    expect(syncPaseoStates(db, [agyState, claudeState])).toBe(0);
+  });
 });

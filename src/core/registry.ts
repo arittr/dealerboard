@@ -1126,6 +1126,8 @@ export type PaseoSyncState = {
   title: string | null;
   /** Paseo's persisted lifecycle (`lastStatus`), or null when unreported or unrecognized. */
   lastStatus: PaseoAgentStatus | null;
+  /** Concrete runtime model id from Paseo (`runtimeInfo.model`), or null/omitted. */
+  model?: string | null;
 };
 
 /**
@@ -1220,6 +1222,13 @@ export const syncPaseoStates = (
           [state.title, state.provider, state.sessionId, state.title],
         );
         changed += titleResult.changes;
+      }
+      if (state.model !== undefined && state.model !== null) {
+        const modelResult = db.run(
+          "UPDATE active_sessions SET model = ? WHERE provider = ? AND session_id = ? AND parent_session_id IS NULL AND model IS NULL",
+          [state.model, state.provider, state.sessionId],
+        );
+        changed += modelResult.changes;
       }
       if (state.requiresAttention) {
         // Flagged: set unread only when currently null, to the flag time —
