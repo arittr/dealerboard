@@ -773,7 +773,9 @@ body[data-fullscreen] #return-band {
 #rail {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  min-height: 0;
+  overflow: hidden;
   gap: 1vh;
   background: #10141c;
   border: 1px solid #232b38;
@@ -808,6 +810,7 @@ body[data-fullscreen] #rail {
 .rail-tokens {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 .rail-tokens[data-state="stale"] {
@@ -895,6 +898,7 @@ body[data-fullscreen] #rail {
 .rail-unread {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 0.6vw;
   margin-top: 1.667vh; /* + the rail gap ≈ 20px below the token block */
   font-size: 1.016vw; /* 26px native */
@@ -904,7 +908,8 @@ body[data-fullscreen] #rail {
   font-weight: 600;
 }
 
-/* The quota zone packs provider sections at the selected preset gap. The
+/* The quota zone packs provider sections at the selected preset gap and scrolls
+   vertically when meters overflow below the fixed token/unread headers. The
    variables are written by renderRail from native strip dimensions. */
 .rail-quota-zone {
   display: flex;
@@ -913,6 +918,13 @@ body[data-fullscreen] #rail {
   justify-content: flex-start;
   gap: var(--quota-provider-gap);
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+.rail-quota-zone::-webkit-scrollbar {
+  display: none;
 }
 
 /* Quota panels (strip-only; there is no keypad equivalent). Every dimension
@@ -1159,7 +1171,7 @@ body[data-fullscreen] #rail {
 }
 .quota-single-reading .quota-tag {
   flex: none;
-  max-width: calc(3.4375vw * var(--quota-scale)); /* 88px */
+  max-width: calc(5.625vw * var(--quota-scale)); /* 144px */
 }
 
 .card.flash {

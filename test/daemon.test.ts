@@ -650,6 +650,7 @@ describe("ProjectionDaemon maintenance", () => {
         {
           provider: "claude",
           sessionId: "s1",
+          isSubagent: false,
           title: "Title for s1",
           transcriptPath: null,
           model: null,

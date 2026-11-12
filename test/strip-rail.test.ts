@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QUOTA_PROVIDER_ICONS } from "../app/src/provider-marks";
 import { type QuotaAccountMeterModel, type QuotaPanelModel, reduceQuotaRead } from "../app/src/quota";
 import { QUOTA_DENSITY, QUOTA_DENSITY_PRESETS } from "../app/src/quota-density";
+import { quotaDetailsModel } from "../app/src/quota-details";
 import { quotaRenderModel, type RailModel, railRenderSignature, renderRail } from "../app/src/rail";
 import type { HourlyActivityBucket, TokenUsageRailModel } from "../app/src/token-usage";
 import { PREVIEW_NOW, quotaFixture } from "./fixtures/quota/preview-host";
@@ -551,5 +554,64 @@ describe("inline quota account rows", () => {
       expect(zone?.style["--quota-row-height"]).toBe("5.555555555555555vh");
       expect(zone?.style["--quota-provider-gap"]).toBe("2.2222222222222223vh");
     });
+  });
+
+  test("renders Antigravity 4-window panel with AGY label, binding tag, and details sheet windows", () => {
+    const agyPanel = quotaPanel({
+      provider: "agy",
+      windows: [
+        { tag: "Gemini 5h", percentRemaining: 80, resetAtMs: NOW + 5 * 3_600_000 },
+        { tag: "Gemini wk", percentRemaining: 90, resetAtMs: NOW + 7 * 86_400_000 },
+        { tag: "Claude/GPT 5h", percentRemaining: 40, resetAtMs: NOW + 4 * 3_600_000 },
+        { tag: "Claude/GPT wk", percentRemaining: 65, resetAtMs: NOW + 7 * 86_400_000 },
+      ],
+      bindingIndex: 2,
+    });
+    withFakeDocument((root) => {
+      renderRail(root as unknown as HTMLElement, model({ quota: [agyPanel] }));
+      const text = renderedText(root);
+      expect(text).toContain("AGY");
+      expect(text).toContain("Claude/GPT 5h");
+      expect(text).toContain("40%");
+    });
+    const details = quotaDetailsModel([agyPanel], { provider: "agy", accountId: null }, NOW);
+    expect(details?.title).toBe("AGY quota");
+    expect(details?.windows.map((w) => w.tag)).toEqual(["Gemini 5h", "Gemini wk", "Claude/GPT 5h", "Claude/GPT wk"]);
+  });
+
+  test("reuses the mounted .rail-quota-zone DOM node in place across renderRail rebuilds to preserve scrollTop", () => {
+    withFakeDocument((root) => {
+      renderRail(root as unknown as HTMLElement, model({ tokens: visibleTokens() }));
+      const zoneBefore = root.children.find((node) => node.className === "rail-quota-zone");
+      if (zoneBefore === undefined) throw new Error("expected .rail-quota-zone");
+      zoneBefore.scrollTop = 148;
+
+      renderRail(
+        root as unknown as HTMLElement,
+        model({
+          tokens: visibleTokens(),
+          unreadCount: 5,
+          quotaDensity: "compact",
+          now: new Date(NOW + 60_000),
+        }),
+      );
+      const zoneAfter = root.children.find((node) => node.className === "rail-quota-zone");
+      expect(zoneAfter).toBe(zoneBefore);
+      expect(zoneAfter?.scrollTop).toBe(148);
+      expect(zoneAfter?.dataset["density"]).toBe("compact");
+    });
+  });
+
+  test("styles #rail, fixed header blocks, scrollable .rail-quota-zone, and widened .quota-tag", () => {
+    const css = readFileSync(join(import.meta.dir, "..", "app", "styles.css"), "utf8");
+    expect(css).toMatch(/#rail\s*\{[^}]*justify-content:\s*flex-start;/su);
+    expect(css).toMatch(/#rail\s*\{[^}]*min-height:\s*0;/su);
+    expect(css).toMatch(/#rail\s*\{[^}]*overflow:\s*hidden;/su);
+    expect(css).toMatch(/\.rail-tokens\s*\{[^}]*flex-shrink:\s*0;/su);
+    expect(css).toMatch(/\.rail-unread\s*\{[^}]*flex-shrink:\s*0;/su);
+    expect(css).toMatch(/\.rail-quota-zone\s*\{[^}]*overflow-y:\s*auto;/su);
+    expect(css).toMatch(
+      /\.quota-single-reading\s+\.quota-tag\s*\{[^}]*max-width:\s*calc\(5\.625vw\s*\*\s*var\(--quota-scale\)\);/su,
+    );
   });
 });

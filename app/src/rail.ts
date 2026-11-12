@@ -1,10 +1,9 @@
 /**
  * The strip's fixed right rail: the token block (total over
  * rates beside the hourly activity comparison), the unread row carrying the daemon-health dot (red
- * plus OFFLINE when degraded), the quota zone (per-provider quota panels:
- * binding window, tag pill, bar). Rebuilt
- * wholesale on each render — the rail is small and has no CSS animations to
- * disturb.
+ * plus OFFLINE when degraded), and the scrollable quota zone (per-provider quota panels:
+ * binding window, tag pill, bar). `.rail-quota-zone` stays mounted in place across
+ * rebuilds so WebKit preserves scroll offset and active touch/momentum scrolls.
  */
 
 import type { QuotaProviderKey } from "../../src/quota-snapshot";
@@ -393,22 +392,44 @@ export const railRenderSignature = (model: RailModel): string => {
   });
 };
 
+const existingQuotaZone = (root: HTMLElement): HTMLElement | null => {
+  for (const child of Array.from(root.children)) {
+    if (child.className === "rail-quota-zone") {
+      return child as HTMLElement;
+    }
+  }
+  return null;
+};
+
 export const renderRail = (root: HTMLElement, model: RailModel): void => {
   const tokens = tokensSection(model.tokens);
   const nowMs = model.now.getTime();
-  const zone = document.createElement("div");
+  const mountedZone = existingQuotaZone(root);
+  const zone = mountedZone ?? document.createElement("div");
   zone.className = "rail-quota-zone";
   const density = QUOTA_DENSITY_PRESETS[model.quotaDensity];
   zone.dataset["density"] = model.quotaDensity;
   zone.style.setProperty("--quota-scale", String(density.scale));
   zone.style.setProperty("--quota-row-height", `${(density.rowHeight / 7.2).toString()}vh`);
   zone.style.setProperty("--quota-provider-gap", `${(density.providerGap / 7.2).toString()}vh`);
-  zone.append(...model.quota.map((quota) => quotaSection(quota, nowMs)));
+  zone.replaceChildren(...model.quota.map((quota) => quotaSection(quota, nowMs)));
 
-  const sections: HTMLElement[] = [];
+  const headerSections: HTMLElement[] = [];
   if (tokens !== null) {
-    sections.push(tokens);
+    headerSections.push(tokens);
   }
-  sections.push(unreadSection(model), zone);
-  root.replaceChildren(...sections);
+  headerSections.push(unreadSection(model));
+
+  if (mountedZone === null) {
+    root.replaceChildren(...headerSections, zone);
+    return;
+  }
+  for (const child of Array.from(root.children)) {
+    if (child !== mountedZone) {
+      root.removeChild(child);
+    }
+  }
+  for (const header of headerSections) {
+    root.insertBefore(header, mountedZone);
+  }
 };

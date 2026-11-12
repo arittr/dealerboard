@@ -3,8 +3,8 @@
 This is the final setup step for hook-backed providers. Complete manual edits
 one provider at a time after `bun scripts/install-local.ts` succeeds; the
 registry and LaunchAgent daemon must exist before the first hook event arrives.
-Pi, oh-my-pi, and Grok are exceptions: the installer places their reporting
-shim or hook file when their provider directory already exists, so those
+Pi, oh-my-pi, Grok, and Google Antigravity (`agy`) are exceptions: the installer places their reporting
+shim, hook file, or plugin when their provider directory already exists, so those
 sections describe the managed artifact rather than a config edit.
 
 Evener is a different exception: it needs no hook or plugin configuration at
@@ -24,10 +24,12 @@ placeholder with this absolute path, substituting your macOS account name for
 Every hook ultimately invokes `<dealerboard> event <provider>` with one JSON
 event object on standard input.
 
-The helper reads at most 65,536 bytes of stdin, prints nothing, and always
-exits zero, so a registry problem can never block, delay, or alter a provider
-turn. The snippets below contain no wrapper scripts, no background processes,
-and no standard-output output.
+The helper reads at most 65,536 bytes of stdin (524,288 bytes for larger tool
+payloads), prints nothing (except `dealerboard event agy`, which prints the
+observe-only empty JSON response `{}` required by Antigravity's plugin contract),
+and always exits zero, so a registry problem can never block, delay, or alter a
+provider turn. The snippets below contain no wrapper scripts and no background
+processes.
 
 **Privacy note.** Hook payloads can carry message text, session file paths,
 and tool-call details. The helper allowlists the fields needed for session
@@ -1038,6 +1040,65 @@ provider" below). To remove grok reporting, delete the file.
 
 ---
 
+## Google Antigravity (`agy`)
+
+Target directory: `~/.gemini/config/plugins/dealerboard/` (`plugin.json` and
+`hooks.json`) — written by the installer, not by hand.
+
+Antigravity needs no manual config edits. When `~/.gemini` exists, the
+installer renders `extensions/agy/plugin.json` and `extensions/agy/hooks.json`,
+substitutes the JSON-escaped installed executable path into
+`"<installed-binary>" event agy`, and writes both files atomically at mode 0600
+inside `~/.gemini/config/plugins/dealerboard/` (mode 0700). `plugin.json`
+carries `"keywords": ["dealerboard", "x-dealerboard-managed-v1"]`; the installer
+refuses to overwrite any existing `plugin.json` or standalone `hooks.json` that
+lacks that managed marker.
+
+The managed `hooks.json` registers five Antigravity lifecycle hooks —
+`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` — each
+with `timeout: 5000` (5 seconds). Because Antigravity parses `stdout` from
+command hooks as JSON, `dealerboard event agy` guarantees `{}\n` on `stdout` and
+empty `stderr` with exit code `0` on every invocation (including invalid or
+oversize stdin), remaining strictly observe-only.
+
+### Behavior to expect
+
+- Primary `SessionStart` registers the top-level `agy` card (`idle`) with its
+  conversation `transcriptPath`; `PreInvocation` marks it `working` (or
+  late-joins if `SessionStart` was missed) without resetting `status_since`
+  across consecutive planner steps in the same turn.
+- `PreToolUse` on `ask_question` marks a top-level card `waiting`; `PostToolUse`
+  returns it to `working`.
+- `Stop` with `terminationReason: "ERROR"` marks a top-level card `error` and
+  stamps unread. Ordinary `Stop` keeps `working` while `fullyIdle === false`
+  (background task or subagent wakeup pending) and settles `idle` (stamping
+  unread and done) when `fullyIdle !== false`.
+- Native subagents (`invoke_subagent` and `swarm`) carry `parentConversationId`
+  (plus `rootConversationId` fallback and `agentName` role titles; the generic
+  `"self"` type normalizes to `null` so summary titles can fill in). They
+  project under their parent card's descendant badge and subagent tree; stopping
+  an intermediate `swarm` coordinator retains live nested helpers until leaf
+  workers finish, then cleans up bottom-up.
+- Sessions launched through Paseo (`"provider": "antigravity"`) unwrap Paseo's
+  `"plugin:{...}"` `conversationId` envelope to link exact `paseo://` routes,
+  agent titles, attention flags, and concrete `runtimeInfo.model` IDs (`"auto"`
+  is ignored). Direct CLI sessions flash on tap.
+- The daemon resolves auto-generated titles per pass from Antigravity's WAL
+  SQLite database `~/.gemini/antigravity-cli/conversation_summaries.db`
+  (read-only, no stat cache) and classifies `PLANNER_RESPONSE` `tool_calls` from
+  `transcript.jsonl` into bounded `File`, `Command`, `Search`, `Request`, or
+  `Tool` categories.
+- Antigravity CLI exposes no `SessionEnd` hook, so `agy` shares ZCode's 1-hour
+  stale-session lease (while preserving unviewed finished results).
+
+### Verify and remove
+
+Validate with `agy plugin validate ~/.gemini/config/plugins/dealerboard`, start
+a new `agy` session, and confirm its row appears in `sessions list`. To remove
+Antigravity reporting, delete `~/.gemini/config/plugins/dealerboard/`.
+
+---
+
 ## Qwen Code
 
 Target file: `$HOME/.qwen/settings.json` (user level, applies to
@@ -1206,6 +1267,6 @@ remove every recorded session (for example after testing), run
 [max-age-hours]` deletes only sessions whose last hook is older than the
 cutoff (default 24 hours); that one operator cutoff applies to every
 provider alike. The daemon's automatic pass — the same prune, once a minute
-— is split by provider instead: zcode rows are pruned at 1 hour, every
-other provider at 24 hours. grok fires a real `SessionEnd`, so it uses the
+— is split by provider instead: `zcode` and `agy` rows are pruned at 1 hour,
+every other provider at 24 hours. grok fires a real `SessionEnd`, so it uses the
 standard 24-hour lease — no special TTL like zcode's.
