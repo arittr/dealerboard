@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { decodeNativeHook } from "../src/core/providers";
-import type { RegistryEvent } from "../src/protocol";
+import type { Provider, RegistryEvent } from "../src/protocol";
 
 const NOW = "2026-08-06T00:00:00.000Z";
 
-const decode = (
-  value: unknown,
-  provider: "claude" | "codex" | "kimi" | "pi" | "omp" | "zcode" | "deepseek" | "grok" | "qwen" | "evener" = "claude",
-): RegistryEvent[] => decodeNativeHook(provider, value, NOW);
+const decode = (value: unknown, provider: Provider = "claude"): RegistryEvent[] =>
+  decodeNativeHook(provider, value, NOW);
 
 describe("field extraction", () => {
   test("accepts underscore aliases", () => {
@@ -1282,5 +1280,219 @@ describe("grok native envelopes", () => {
     expect(grok({ hookEventName: "post_tool_use_failure", sessionId: "g1" })).toEqual([]);
     // Cursor-style casing is config-side only
     expect(grok({ hookEventName: "sessionStart", sessionId: "g1" })).toEqual([]);
+  });
+});
+
+describe("decodeNativeHook — agy", () => {
+  const agy = (value: unknown): RegistryEvent[] => decode(value, "agy");
+
+  test("decodes primary SessionStart with workspacePaths fallback, auto model filtering, and >256 transcriptPath drop", () => {
+    expect(
+      agy({
+        hookEventName: "SessionStart",
+        conversationId: "conv-1",
+        workspacePaths: ["/Users/test/projects/dealerboard"],
+        transcriptPath: "/Users/test/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
+        modelName: "auto",
+      }),
+    ).toEqual([
+      {
+        kind: "SessionStart",
+        provider: "agy",
+        sessionId: "conv-1",
+        title: null,
+        project: "dealerboard",
+        ghosttyTerminalId: null,
+        transcriptPath: "/Users/test/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
+        model: null,
+        observedAt: NOW,
+      },
+    ]);
+
+    expect(
+      agy({
+        hookEventName: "SessionStart",
+        conversationId: "conv-2",
+        cwd: "/Users/test/projects/app",
+        transcriptPath: `/${"x".repeat(260)}`,
+        modelName: "gemini-3.1-pro",
+      }),
+    ).toEqual([
+      {
+        kind: "SessionStart",
+        provider: "agy",
+        sessionId: "conv-2",
+        title: null,
+        project: "app",
+        ghosttyTerminalId: null,
+        transcriptPath: null,
+        model: "gemini-3.1-pro",
+        observedAt: NOW,
+      },
+    ]);
+  });
+
+  test("decodes primary PreInvocation, PreToolUse (ask_question vs general), PostToolUse, and Stop variants", () => {
+    expect(
+      agy({
+        hookEventName: "PreInvocation",
+        conversationId: "conv-1",
+        cwd: "/Users/test/projects/dealerboard",
+        transcriptPath: "/tmp/transcript.jsonl",
+        modelName: "gemini-3.1-pro",
+        prompt: "sensitive prompt ignored",
+      }),
+    ).toEqual([
+      {
+        kind: "SessionObserved",
+        provider: "agy",
+        sessionId: "conv-1",
+        title: null,
+        project: "dealerboard",
+        transcriptPath: "/tmp/transcript.jsonl",
+        model: "gemini-3.1-pro",
+        observedAt: NOW,
+      },
+      { kind: "Activity", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+    ]);
+
+    expect(
+      agy({
+        hookEventName: "PreToolUse",
+        conversationId: "conv-1",
+        toolCall: { name: "ask_question", args: { secret: "ignored" } },
+      }),
+    ).toEqual([{ kind: "Attention", provider: "agy", sessionId: "conv-1", observedAt: NOW }]);
+
+    expect(
+      agy({
+        hookEventName: "PreToolUse",
+        conversationId: "conv-1",
+        toolCall: { name: "run_command", args: { CommandLine: "echo hi" } },
+      }),
+    ).toEqual([{ kind: "Activity", provider: "agy", sessionId: "conv-1", observedAt: NOW }]);
+
+    expect(
+      agy({
+        hookEventName: "PostToolUse",
+        conversationId: "conv-1",
+        toolCall: { name: "ask_question" },
+        toolResponse: { secret: "ignored" },
+      }),
+    ).toEqual([{ kind: "Activity", provider: "agy", sessionId: "conv-1", observedAt: NOW }]);
+
+    expect(
+      agy({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        terminationReason: "ERROR",
+        fullyIdle: false,
+      }),
+    ).toEqual([
+      { kind: "BackgroundWorkCleared", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+      { kind: "StopFailure", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+    ]);
+
+    expect(
+      agy({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        terminationReason: "COMPLETE",
+        fullyIdle: false,
+      }),
+    ).toEqual([
+      { kind: "Activity", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+      { kind: "BackgroundWorkStarted", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+    ]);
+
+    expect(
+      agy({
+        hookEventName: "Stop",
+        conversationId: "conv-1",
+        terminationReason: "COMPLETE",
+        fullyIdle: true,
+      }),
+    ).toEqual([
+      { kind: "BackgroundWorkCleared", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+      { kind: "Stop", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+    ]);
+
+    expect(agy({ hookEventName: "Stop", conversationId: "conv-1" })).toEqual([
+      { kind: "BackgroundWorkCleared", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+      { kind: "Stop", provider: "agy", sessionId: "conv-1", observedAt: NOW },
+    ]);
+  });
+
+  test("decodes native subagents with agentName self normalization and rootConversationId fallback", () => {
+    expect(
+      agy({
+        hookEventName: "SessionStart",
+        conversationId: "child-self",
+        parentConversationId: "root-1",
+        rootConversationId: "root-1",
+        agentName: "self",
+        cwd: "/Users/test/projects/dealerboard",
+        transcriptPath: "/tmp/child-self.jsonl",
+        modelName: "gemini-3.1-pro",
+      }),
+    ).toEqual([
+      {
+        kind: "SubagentStart",
+        provider: "agy",
+        sessionId: "child-self",
+        parentSessionId: "root-1",
+        fallbackParentSessionId: null,
+        title: null,
+        project: "dealerboard",
+        transcriptPath: "/tmp/child-self.jsonl",
+        model: "gemini-3.1-pro",
+        observedAt: NOW,
+      },
+    ]);
+
+    expect(
+      agy({
+        hookEventName: "PreInvocation",
+        conversationId: "helper-1",
+        parentConversationId: "worker-1",
+        rootConversationId: "coord-1",
+        agentName: "researcher",
+        workspacePaths: ["/Users/test/projects/dealerboard"],
+        transcriptPath: "/tmp/helper-1.jsonl",
+        modelName: "auto",
+      }),
+    ).toEqual([
+      {
+        kind: "SubagentObserved",
+        provider: "agy",
+        sessionId: "helper-1",
+        parentSessionId: "worker-1",
+        fallbackParentSessionId: "coord-1",
+        title: "researcher",
+        project: "dealerboard",
+        transcriptPath: "/tmp/helper-1.jsonl",
+        model: null,
+        observedAt: NOW,
+      },
+      { kind: "Activity", provider: "agy", sessionId: "helper-1", observedAt: NOW },
+    ]);
+
+    expect(
+      agy({
+        hookEventName: "Stop",
+        conversationId: "helper-1",
+        parentConversationId: "worker-1",
+        fullyIdle: false,
+      }),
+    ).toEqual([{ kind: "Activity", provider: "agy", sessionId: "helper-1", observedAt: NOW }]);
+
+    expect(
+      agy({
+        hookEventName: "Stop",
+        conversationId: "helper-1",
+        parentConversationId: "worker-1",
+        fullyIdle: true,
+      }),
+    ).toEqual([{ kind: "SubagentStop", provider: "agy", sessionId: "helper-1", observedAt: NOW }]);
   });
 });
