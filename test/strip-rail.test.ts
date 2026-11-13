@@ -603,31 +603,34 @@ describe("inline quota account rows", () => {
     });
   });
 
-  test("the cascade reading of a stylesheet folds in overrides that add ancestor context", () => {
+  test("the cascade reading of a selector keeps a contextual override out of the base layout", () => {
     const css =
       "\n.rail-quota-zone { overflow-y: auto; }\nbody[data-portable] .rail-quota-zone { overflow-y: hidden; }\n";
-    expect(effectiveDeclarations(css, ".rail-quota-zone")["overflow-y"]).toBe("hidden");
+    expect(effectiveDeclarations(css, ".rail-quota-zone")["overflow-y"]).toBe("auto");
+    expect(effectiveDeclarations(css, ".rail-quota-zone", "body[data-portable]")["overflow-y"]).toBe("hidden");
   });
 
-  test("pins the rail header blocks and scrolls the quota zone instead of overflowing the window", () => {
+  test("pins the rail header blocks and scrolls the quota zone in both the standard and portable layouts", () => {
     const css = readFileSync(join(import.meta.dir, "..", "app", "styles.css"), "utf8");
 
-    expect(effectiveDeclarations(css, "#rail")).toMatchObject({
-      "justify-content": "flex-start",
-      "min-height": "0",
-      overflow: "hidden",
-    });
-    expect(effectiveDeclarations(css, ".rail-tokens")["flex-shrink"]).toBe("0");
-    expect(effectiveDeclarations(css, ".rail-unread")["flex-shrink"]).toBe("0");
-    expect(effectiveDeclarations(css, ".rail-quota-zone")).toMatchObject({
-      "min-height": "0",
-      "overflow-y": "auto",
-    });
+    for (const context of ["", "body[data-portable]"]) {
+      expect(effectiveDeclarations(css, "#rail", context)).toMatchObject({
+        "justify-content": "flex-start",
+        "min-height": "0",
+        overflow: "hidden",
+      });
+      expect(effectiveDeclarations(css, ".rail-tokens", context)["flex-shrink"]).toBe("0");
+      expect(effectiveDeclarations(css, ".rail-unread", context)["flex-shrink"]).toBe("0");
+      expect(effectiveDeclarations(css, ".rail-quota-zone", context)).toMatchObject({
+        "min-height": "0",
+        "overflow-y": "auto",
+      });
 
-    // "Claude/GPT 5h" is the widest quota tag; it needs ~144px of the 2560px reference rail to avoid ellipsis.
-    const maxWidth = effectiveDeclarations(css, ".quota-single-reading .quota-tag")["max-width"] ?? "";
-    const scale = Number(/([\d.]+)vw/u.exec(maxWidth)?.[1] ?? "NaN");
-    expect(scale).not.toBeNaN();
-    expect((scale / 100) * 2560).toBeGreaterThanOrEqual(144);
+      // "Claude/GPT 5h" is the widest quota tag; it needs ~144px of the 2560px reference rail to avoid ellipsis.
+      const maxWidth = effectiveDeclarations(css, ".quota-single-reading .quota-tag", context)["max-width"] ?? "";
+      const scale = Number(/([\d.]+)vw/u.exec(maxWidth)?.[1] ?? "NaN");
+      expect(scale).not.toBeNaN();
+      expect((scale / 100) * 2560).toBeGreaterThanOrEqual(144);
+    }
   });
 });

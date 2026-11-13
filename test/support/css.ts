@@ -62,22 +62,19 @@ const walkRules = (css: string, emit: (rule: CssRule) => void): void => {
   }
 };
 
-/** A selector applies to `selector` when it *is* it or adds ancestor context to it. */
-const selects = (candidate: string, selector: string): boolean =>
-  candidate === selector || candidate.endsWith(` ${selector}`);
-
 /**
- * The declarations a selector actually receives from `css`, with later rules overriding earlier ones and
- * ancestor context (`body[data-portable] #rail`) counting as an override.
+ * The declarations `selector` actually receives inside `context` — an ancestor qualifier such as
+ * `body[data-portable]`, or `""` for the unqualified layout — with later rules overriding earlier ones.
  *
  * The app's tests run against a layout-free fake DOM, so a stylesheet rule that only manifests in a
  * browser's cascade can be verified through the cascade itself and nothing more; the browser layout
  * pass in `test/fixtures/quota/browser-check.mjs` covers the rendering side.
  */
-export const effectiveDeclarations = (css: string, selector: string): Record<string, string> => {
+export const effectiveDeclarations = (css: string, selector: string, context = ""): Record<string, string> => {
+  const qualified = context === "" ? null : `${context} ${selector}`;
   const declarations: Record<string, string> = {};
   walkRules(stripComments(css), (rule) => {
-    if (rule.selectors.some((candidate) => selects(candidate, selector))) {
+    if (rule.selectors.some((candidate) => candidate === selector || candidate === qualified)) {
       Object.assign(declarations, rule.declarations);
     }
   });
