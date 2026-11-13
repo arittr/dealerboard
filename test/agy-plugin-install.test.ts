@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -187,5 +188,35 @@ describe("installAgyPlugin", () => {
         executable: EXEC_WITH_SPACES,
       }),
     ).toThrow();
+  });
+
+  test("installs a hook command that the shell resolves to the exact executable path when the path holds metacharacters", () => {
+    const geminiRoot = join(tempRoot, ".gemini");
+    mkdirSync(geminiRoot, { recursive: true });
+    const oddDir = join(tempRoot, 'a $dollar `tick` "dq" back\\slash');
+    mkdirSync(oddDir, { recursive: true });
+    const stubExecutable = join(oddDir, "dealerboard");
+    writeFileSync(stubExecutable, '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+    chmodSync(stubExecutable, 0o755);
+
+    expect(
+      installAgyPlugin({
+        geminiRoot,
+        pluginTemplate: PLUGIN_TEMPLATE(),
+        hooksTemplate: HOOKS_TEMPLATE(),
+        executable: stubExecutable,
+      }),
+    ).toBe("installed");
+
+    const hooks = JSON.parse(
+      readFileSync(join(geminiRoot, "config", "plugins", "dealerboard", "hooks.json"), "utf8"),
+    ) as { dealerboard: { SessionStart: Array<{ command: string }> } };
+    const run = spawnSync("sh", ["-c", hooks.dealerboard.SessionStart[0]?.command ?? ""], {
+      encoding: "utf8",
+      input: "",
+    });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe("event\nagy\n");
   });
 });

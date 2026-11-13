@@ -8,6 +8,7 @@ import { quotaDetailsModel } from "../app/src/quota-details";
 import { quotaRenderModel, type RailModel, railRenderSignature, renderRail } from "../app/src/rail";
 import type { HourlyActivityBucket, TokenUsageRailModel } from "../app/src/token-usage";
 import { PREVIEW_NOW, quotaFixture } from "./fixtures/quota/preview-host";
+import { effectiveDeclarations } from "./support/css";
 import { descendants, hasClass, renderedText, withFakeDocument } from "./support/fake-dom";
 
 const NOW = Date.parse("2026-08-25T20:00:00Z");
@@ -602,16 +603,31 @@ describe("inline quota account rows", () => {
     });
   });
 
-  test("styles #rail, fixed header blocks, scrollable .rail-quota-zone, and widened .quota-tag", () => {
+  test("the cascade reading of a stylesheet folds in overrides that add ancestor context", () => {
+    const css =
+      "\n.rail-quota-zone { overflow-y: auto; }\nbody[data-portable] .rail-quota-zone { overflow-y: hidden; }\n";
+    expect(effectiveDeclarations(css, ".rail-quota-zone")["overflow-y"]).toBe("hidden");
+  });
+
+  test("pins the rail header blocks and scrolls the quota zone instead of overflowing the window", () => {
     const css = readFileSync(join(import.meta.dir, "..", "app", "styles.css"), "utf8");
-    expect(css).toMatch(/#rail\s*\{[^}]*justify-content:\s*flex-start;/su);
-    expect(css).toMatch(/#rail\s*\{[^}]*min-height:\s*0;/su);
-    expect(css).toMatch(/#rail\s*\{[^}]*overflow:\s*hidden;/su);
-    expect(css).toMatch(/\.rail-tokens\s*\{[^}]*flex-shrink:\s*0;/su);
-    expect(css).toMatch(/\.rail-unread\s*\{[^}]*flex-shrink:\s*0;/su);
-    expect(css).toMatch(/\.rail-quota-zone\s*\{[^}]*overflow-y:\s*auto;/su);
-    expect(css).toMatch(
-      /\.quota-single-reading\s+\.quota-tag\s*\{[^}]*max-width:\s*calc\(5\.625vw\s*\*\s*var\(--quota-scale\)\);/su,
-    );
+
+    expect(effectiveDeclarations(css, "#rail")).toMatchObject({
+      "justify-content": "flex-start",
+      "min-height": "0",
+      overflow: "hidden",
+    });
+    expect(effectiveDeclarations(css, ".rail-tokens")["flex-shrink"]).toBe("0");
+    expect(effectiveDeclarations(css, ".rail-unread")["flex-shrink"]).toBe("0");
+    expect(effectiveDeclarations(css, ".rail-quota-zone")).toMatchObject({
+      "min-height": "0",
+      "overflow-y": "auto",
+    });
+
+    // "Claude/GPT 5h" is the widest quota tag; it needs ~144px of the 2560px reference rail to avoid ellipsis.
+    const maxWidth = effectiveDeclarations(css, ".quota-single-reading .quota-tag")["max-width"] ?? "";
+    const scale = Number(/([\d.]+)vw/u.exec(maxWidth)?.[1] ?? "NaN");
+    expect(scale).not.toBeNaN();
+    expect((scale / 100) * 2560).toBeGreaterThanOrEqual(144);
   });
 });

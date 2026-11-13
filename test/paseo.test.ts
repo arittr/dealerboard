@@ -743,4 +743,23 @@ describe("createPaseoAgentStateLoader", () => {
     );
     expect(await loader(AGENTS_DIR)).toEqual([]);
   });
+
+  test("falls back to persistence.metadata.pluginProviderPersistence when persistence.sessionId is an unusable plugin wrapper", async () => {
+    const path = join(AGENTS_DIR, "work/agent-1.json");
+    const { loader } = makeLoader({
+      dirs: oneRecordFs(),
+      stats: { [path]: { mtimeMs: 100, size: 500 } },
+      files: {
+        [path]: agentRecord({
+          provider: "antigravity",
+          runtimeInfo: {},
+          persistence: {
+            sessionId: 'plugin:{"version":1}',
+            metadata: { pluginProviderPersistence: { version: 1, data: { conversationId: "fallback-conv" } } },
+          },
+        }),
+      },
+    });
+    expect(await loader(AGENTS_DIR)).toMatchObject([{ provider: "agy", sessionId: "fallback-conv" }]);
+  });
 });

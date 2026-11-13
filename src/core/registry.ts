@@ -1060,6 +1060,8 @@ export type SessionTitleUpdate = {
   provider: Provider;
   sessionId: string;
   title: string;
+  /** Fill only a still-missing title: an Antigravity subagent's hook-provided agentName wins. */
+  onlyIfUntitled?: boolean;
 };
 
 export type SessionModelUpdate = {
@@ -1101,10 +1103,18 @@ export const updateSessionTitles = (db: Database, updates: readonly SessionTitle
       // Paseo-origin rows are the overlay's to title (see
       // applySessionTitleChanged); a resolved provider title would only
       // oscillate against the overlay's per-pass rewrite.
-      const result = db.run(
-        "UPDATE active_sessions SET title = ? WHERE provider = ? AND session_id = ? AND title IS NOT ? AND origin_kind IS NOT 'paseo'",
-        [update.title, update.provider, update.sessionId, update.title],
-      );
+      // A name can also land between the caller's snapshot and this write, so updates marked
+      // `onlyIfUntitled` fill a null title and nothing else.
+      const result =
+        update.onlyIfUntitled === true
+          ? db.run(
+              "UPDATE active_sessions SET title = ? WHERE provider = ? AND session_id = ? AND title IS NULL AND origin_kind IS NOT 'paseo'",
+              [update.title, update.provider, update.sessionId],
+            )
+          : db.run(
+              "UPDATE active_sessions SET title = ? WHERE provider = ? AND session_id = ? AND title IS NOT ? AND origin_kind IS NOT 'paseo'",
+              [update.title, update.provider, update.sessionId, update.title],
+            );
       changed += result.changes;
     }
     return changed;

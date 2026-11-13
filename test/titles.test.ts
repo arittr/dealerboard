@@ -1425,7 +1425,9 @@ describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl 
           transcriptPath: null,
         },
       ]);
-      expect(first.titles).toEqual([{ provider: "agy", sessionId: "child-self", title: "Self Subagent Summary" }]);
+      expect(first.titles).toEqual([
+        { provider: "agy", sessionId: "child-self", title: "Self Subagent Summary", onlyIfUntitled: true },
+      ]);
 
       // Update conv-1 inside WAL without checkpointing the main .db file!
       writer.run("UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", [

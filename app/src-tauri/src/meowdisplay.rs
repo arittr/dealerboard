@@ -160,9 +160,10 @@ struct Receiver {
 }
 
 fn observe(sessions: &mut HashMap<String, Receiver>, message: &str, read: &mut LogRead) {
-    // MeowDisplay warms the encoder at launch. If its PID changed between polls,
-    // outstanding records before the new launch can belong to the dead sender.
-    if *read != LogRead::Live && message.starts_with("encoder warm-up: status=") {
+    // MeowDisplay warms the encoder at launch. Every marker means the sender restarted, so any
+    // outstanding receiver records belong to a dead sender — including one that latched between
+    // two launches inside a single poll window.
+    if message.starts_with("encoder warm-up: status=") {
         sessions.clear();
         if *read == LogRead::AwaitSenderLaunch {
             *read = LogRead::Live;
@@ -406,6 +407,26 @@ mod tests {
         assert!(
             !board.poll(Some(44)),
             "the previous process's phone must stay cleared"
+        );
+    }
+
+    #[test]
+    fn clears_receivers_when_two_sender_launches_land_between_polls() {
+        let log = Log::new();
+        let mut board = BoardSelection::arm(log.path(), Some(42));
+        log.line(PHONE);
+        log.line(BOARD);
+        assert!(board.poll(Some(42)));
+
+        // Two launches land before the next poll: the first marker clears the dead sender's
+        // records, and the intermediate sender latches the board before the second replaces it.
+        log.line("encoder warm-up: status=0 ms=214");
+        log.line(PHONE);
+        log.line(BOARD);
+        log.line("encoder warm-up: status=0 ms=312");
+        assert!(
+            !board.poll(Some(44)),
+            "a capture from the replaced sender cannot latch the surviving sender"
         );
     }
 

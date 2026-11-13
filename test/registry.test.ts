@@ -1202,6 +1202,48 @@ describe("updateSessionTitles", () => {
     expect(updateSessionTitles(db, [{ provider: "claude", sessionId: "s1", title: "Resolved title" }])).toBe(0);
     expect(getRow("s1")).toMatchObject({ title: "Resolved title", updated_at: at(1) });
   });
+
+  test("an onlyIfUntitled update fills a row that never got a name", () => {
+    applyRegistryEvents(db, [
+      start("worker-1", { provider: "agy", at: at(1) }),
+      subStart("helper-1", "worker-1", { provider: "agy", at: at(2) }),
+    ]);
+
+    expect(
+      updateSessionTitles(db, [
+        { provider: "agy", sessionId: "helper-1", title: "Self Subagent Summary", onlyIfUntitled: true },
+      ]),
+    ).toBe(1);
+    expect(getRow("helper-1", "agy")?.title).toBe("Self Subagent Summary");
+  });
+
+  test("an onlyIfUntitled update yields to a name a hook backfilled after the sweep read the row", () => {
+    applyRegistryEvents(db, [
+      start("worker-1", { provider: "agy", at: at(1) }),
+      subStart("helper-1", "worker-1", { provider: "agy", at: at(2) }),
+    ]);
+    applyRegistryEvents(db, [
+      {
+        kind: "SubagentObserved",
+        provider: "agy",
+        sessionId: "helper-1",
+        parentSessionId: "worker-1",
+        fallbackParentSessionId: null,
+        title: "researcher",
+        project: null,
+        transcriptPath: null,
+        model: null,
+        observedAt: at(3),
+      },
+    ]);
+
+    expect(
+      updateSessionTitles(db, [
+        { provider: "agy", sessionId: "helper-1", title: "Self Subagent Summary", onlyIfUntitled: true },
+      ]),
+    ).toBe(0);
+    expect(getRow("helper-1", "agy")?.title).toBe("researcher");
+  });
 });
 
 describe("updateSessionModels", () => {

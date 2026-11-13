@@ -24,9 +24,10 @@ placeholder with this absolute path, substituting your macOS account name for
 Every hook ultimately invokes `<dealerboard> event <provider>` with one JSON
 event object on standard input.
 
-The helper reads at most 65,536 bytes of stdin (524,288 bytes for larger tool
-payloads), prints nothing (except `dealerboard event agy`, which prints the
-observe-only empty JSON response `{}` required by Antigravity's plugin contract),
+The helper reads at most 4 MiB of stdin and reports `payload_too_large` beyond
+that cap, prints nothing (except `dealerboard event agy`, which prints the
+observe-only JSON response — `{}`, or `{"decision":"allow"}` for the
+`ask_question` `PreToolUse` — required by Antigravity's plugin contract),
 and always exits zero, so a registry problem can never block, delay, or alter a
 provider turn. The snippets below contain no wrapper scripts and no background
 processes.

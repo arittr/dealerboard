@@ -9,6 +9,9 @@ export const AGY_PLUGIN_FILE_MODE = 0o600;
 
 const EXECUTABLE_TOKEN = "__DEALERBOARD_EXECUTABLE__";
 
+/** Escape a value so a POSIX shell reads it literally inside a double-quoted word. */
+const shellDoubleQuoted = (value: string): string => value.replace(/[\\$`"]/gu, (char) => `\\${char}`);
+
 export type AgyPluginInstallOutcome = "installed" | "skipped-no-gemini-home" | "skipped-user-content" | "unchanged";
 
 export const isManagedAgyPluginManifest = (contents: string): boolean => {
@@ -51,7 +54,7 @@ export const installAgyPlugin = (options: {
     return "skipped-user-content";
   }
 
-  const escapedExecutable = JSON.stringify(options.executable).slice(1, -1);
+  const escapedExecutable = JSON.stringify(shellDoubleQuoted(options.executable)).slice(1, -1);
   const renderedManifest = options.pluginTemplate;
   const renderedHooks = options.hooksTemplate.split(EXECUTABLE_TOKEN).join(escapedExecutable);
 

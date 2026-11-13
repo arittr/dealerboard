@@ -149,7 +149,11 @@ const sessionIdFrom = (value: Record<string, unknown>, container: string): strin
   }
   const sessionId = nested["sessionId"];
   if (typeof sessionId === "string" && sessionId.length > 0) {
-    return unwrapSessionId(sessionId);
+    const unwrapped = unwrapSessionId(sessionId);
+    // An unusable plugin:{...} wrapper is not an identity, so it falls through to the metadata fallback below.
+    if (unwrapped !== null) {
+      return unwrapped;
+    }
   }
   if (container === "persistence" && isRecord(nested["metadata"])) {
     const pluginPersistence = nested["metadata"]["pluginProviderPersistence"];

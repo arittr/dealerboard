@@ -886,7 +886,14 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
           }
         }
         if (resolvedTitle !== null && resolvedTitle !== target.title) {
-          titles.push({ provider: target.provider, sessionId: target.sessionId, title: resolvedTitle });
+          titles.push({
+            provider: target.provider,
+            sessionId: target.sessionId,
+            title: resolvedTitle,
+            // The hook's agentName can land between this snapshot and the write-back, so an agy
+            // subagent's summary title may only fill a row that is still untitled.
+            ...(target.provider === "agy" && target.isSubagent === true ? { onlyIfUntitled: true } : {}),
+          });
         }
         if (resolvedModel !== null && resolvedModel !== target.model) {
           models.push({ provider: target.provider, sessionId: target.sessionId, model: resolvedModel });
