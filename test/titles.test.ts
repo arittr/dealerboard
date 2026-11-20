@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSessionFactsResolver, type FileStat, OMP_SLOT_BYTES, type TitleTarget } from "../src/core/titles";
@@ -1490,6 +1490,211 @@ describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl 
       expect(result.activities).toEqual([
         { provider: "agy", sessionId: `conv-${toolName}`, activityLine: expectedCategory },
       ]);
+    }
+  });
+
+  test("resolves product-specific conversation_summaries.db from transcriptPath, extracts invoke_subagent Role titles, and emits agySummaries", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dealerboard-agy-product-"));
+    const desktopDir = join(dir, ".gemini", "antigravity");
+    const cliDir = join(dir, ".gemini", "antigravity-cli");
+    mkdirSync(desktopDir, { recursive: true });
+    mkdirSync(cliDir, { recursive: true });
+    const desktopDbPath = join(desktopDir, "conversation_summaries.db");
+    const cliDbPath = join(cliDir, "conversation_summaries.db");
+
+    const desktopDb = new Database(desktopDbPath, { create: true, readwrite: true });
+    const cliDb = new Database(cliDbPath, { create: true, readwrite: true });
+    try {
+      const schema = `
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          agent_name TEXT NOT NULL DEFAULT '',
+          parent_conversation_id TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT '',
+          not_fully_idle NUMERIC NOT NULL DEFAULT 0,
+          killed NUMERIC NOT NULL DEFAULT 0,
+          last_modified_time DATETIME NOT NULL DEFAULT '0001-01-01 00:00:00+00:00'
+        );
+      `;
+      desktopDb.exec(schema);
+      cliDb.exec(schema);
+
+      // Desktop DB holds desktop-root and its two subagents (one running, one settled leak).
+      desktopDb.run(
+        `INSERT INTO conversation_summaries
+           (conversation_id, title, agent_name, parent_conversation_id, status, not_fully_idle, killed, last_modified_time)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          "desktop-root",
+          "Desktop Feature Spec",
+          "",
+          "",
+          "CASCADE_RUN_STATUS_RUNNING",
+          1,
+          0,
+          "2026-11-20 07:45:00.500000+00:00",
+        ],
+      );
+      desktopDb.run(
+        `INSERT INTO conversation_summaries
+           (conversation_id, title, agent_name, parent_conversation_id, status, not_fully_idle, killed, last_modified_time)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          "child-role",
+          "",
+          "research",
+          "desktop-root",
+          "CASCADE_RUN_STATUS_RUNNING",
+          1,
+          0,
+          "2026-11-20 07:45:10.250000+00:00",
+        ],
+      );
+      desktopDb.run(
+        `INSERT INTO conversation_summaries
+           (conversation_id, title, agent_name, parent_conversation_id, status, not_fully_idle, killed, last_modified_time)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          "child-leaked-done",
+          "",
+          "research",
+          "desktop-root",
+          "CASCADE_RUN_STATUS_IDLE",
+          0,
+          0,
+          "2026-11-20 07:40:00.000000+00:00",
+        ],
+      );
+
+      const rootTranscript = join(
+        desktopDir,
+        "brain",
+        "desktop-root",
+        ".system_generated",
+        "logs",
+        "transcript_full.jsonl",
+      );
+      const childTranscript = join(
+        desktopDir,
+        "brain",
+        "child-role",
+        ".system_generated",
+        "logs",
+        "transcript_full.jsonl",
+      );
+      const parentTail = [
+        JSON.stringify({
+          step_index: 4,
+          type: "PLANNER_RESPONSE",
+          tool_calls: [
+            { name: "read_file", args: { Path: "/repo/README.md" } },
+            {
+              name: "invoke_subagent",
+              args: { Role: "Proxy & Network Auditor", TypeName: "research", Prompt: "SECRET_PROMPT" },
+            },
+          ],
+        }),
+        JSON.stringify({
+          step_index: 5,
+          type: "GENERIC",
+          content: "Showing lines 1-10 of 10\n1: # README",
+        }),
+        JSON.stringify({
+          step_index: 6,
+          type: "GENERIC",
+          content:
+            'Created At: 2026-11-20T07:45:09Z\nCompleted At: 2026-11-20T07:45:10Z\nCreated the following subagent:\n{\n  "conversationId":  "child-role",\n  "logAbsoluteUri":  "file:///tmp"\n}',
+        }),
+      ].join("\n");
+
+      const { resolver } = makeResolver({
+        agyDatabasePath: cliDbPath,
+        stats: { [rootTranscript]: { mtimeMs: 100, size: parentTail.length } },
+        tails: { [rootTranscript]: parentTail },
+      });
+
+      const resolved = await resolver.resolve([
+        {
+          provider: "agy",
+          sessionId: "desktop-root",
+          isSubagent: false,
+          title: null,
+          model: "gemini-4-carbon-high",
+          activityLine: null,
+          transcriptPath: rootTranscript,
+        },
+        {
+          provider: "agy",
+          sessionId: "child-role",
+          isSubagent: true,
+          title: "research",
+          model: "gemini-4-carbon-high",
+          activityLine: null,
+          transcriptPath: childTranscript,
+        },
+        {
+          provider: "agy",
+          sessionId: "child-leaked-done",
+          isSubagent: false,
+          title: null,
+          model: "gemini-4-carbon-high",
+          activityLine: null,
+          transcriptPath: join(
+            desktopDir,
+            "brain",
+            "child-leaked-done",
+            ".system_generated",
+            "logs",
+            "transcript_full.jsonl",
+          ),
+        },
+      ]);
+
+      expect(resolved.titles).toEqual([
+        { provider: "agy", sessionId: "desktop-root", title: "Desktop Feature Spec" },
+        { provider: "agy", sessionId: "child-role", title: "Proxy & Network Auditor" },
+      ]);
+      expect(JSON.stringify(resolved)).not.toContain("SECRET_PROMPT");
+      expect(resolved.agySummaries).toEqual([
+        {
+          sessionId: "desktop-root",
+          parentSessionId: null,
+          rootSessionId: null,
+          title: "Desktop Feature Spec",
+          agentName: null,
+          transcriptPath: null,
+          status: "working",
+          killed: false,
+          lastModifiedAt: "2026-11-20T07:45:00.500Z",
+        },
+        {
+          sessionId: "child-role",
+          parentSessionId: "desktop-root",
+          rootSessionId: null,
+          title: null,
+          agentName: "research",
+          transcriptPath: null,
+          status: "working",
+          killed: false,
+          lastModifiedAt: "2026-11-20T07:45:10.250Z",
+        },
+        {
+          sessionId: "child-leaked-done",
+          parentSessionId: "desktop-root",
+          rootSessionId: null,
+          title: null,
+          agentName: "research",
+          transcriptPath: null,
+          status: "settled",
+          killed: false,
+          lastModifiedAt: "2026-11-20T07:40:00.000Z",
+        },
+      ]);
+    } finally {
+      desktopDb.close();
+      cliDb.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

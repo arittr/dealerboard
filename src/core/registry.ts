@@ -51,6 +51,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { Provider, RegistryEvent, SessionOriginKind, SessionStatus } from "../protocol";
+import type { AgySummaryObservation } from "./agy-summaries";
 import type { CodexSubagent } from "./codex-subagents";
 import type { EvenerCollectorUpdate } from "./evener";
 import type { PaseoAgentStatus } from "./paseo";
@@ -1203,8 +1204,9 @@ export type PaseoSyncState = {
  * current session are ambiguous evidence, and picking a winner could strip a
  * still-valid row's routing.
  */
-/** Paseo lifecycle values with no turn in flight: proof a working row's turn-end was missed. */
-const SETTLED_PASEO_STATUSES: ReadonlySet<PaseoAgentStatus> = new Set(["idle", "closed"]);
+/** Paseo lifecycle values with no turn in flight: Antigravity runs reactive ACP turns while Paseo stays idle, so only closed settles agy here. */
+const paseoProvesSettled = (state: PaseoSyncState): boolean =>
+  state.lastStatus === "closed" || (state.lastStatus === "idle" && state.provider !== "agy");
 
 export const syncPaseoStates = (
   db: Database,
@@ -1339,7 +1341,7 @@ export const syncPaseoStates = (
       // acked_at (the user already dismissed what the record reports), or
       // either existing ledger stamp is newer (a stale settle never regresses
       // news that landed after it).
-      if (state.lastStatus !== null && SETTLED_PASEO_STATUSES.has(state.lastStatus) && state.updatedAt !== null) {
+      if (paseoProvesSettled(state) && state.updatedAt !== null) {
         const doneStamp = state.updatedAt;
         const settled = db.run(
           `UPDATE active_sessions
@@ -1697,5 +1699,224 @@ export const syncCodexSubagents = (db: Database, children: readonly CodexSubagen
       }
       changed += removed;
     } while (removed > 0);
+    return changed;
+  });
+
+const agyChildFallbackTitle = (summary: AgySummaryObservation): string | null =>
+  summary.title ?? (summary.agentName !== null && summary.agentName !== "self" ? summary.agentName : null);
+
+/**
+ * Reconcile Antigravity subagents and missed turn-ends from `conversation_summaries.db`
+ * without refreshing leases from polling time:
+ * - Reparents running subagents that initially registered as top-level rows, and deletes
+ *   settled/orphan leaked subagent roots so they never remain as untitled idle slats or
+ *   duplicate Paseo `origin_ref`s.
+ * - Discovers running subagents whose start hook was missed and removes killed/settled
+ *   children (preserving intermediate swarm anchors while leaves live).
+ * - Repairs missed primary `Stop` hooks once `conversation_summaries` settles newer than
+ *   the row's last hook (and at or before `settleBeforeIso`).
+ */
+export const syncAgySummaries = (
+  db: Database,
+  summaries: readonly AgySummaryObservation[],
+  dataVersion: number,
+  settleBeforeIso: string | null = null,
+): number =>
+  inWriteTransaction(db, () => {
+    const current = db.query("PRAGMA data_version").get() as { data_version: number };
+    if (current.data_version !== dataVersion) {
+      return 0;
+    }
+    let changed = 0;
+
+    // Pass 1 (up to two hops for nested swarm children): reparent/discover active native subagents.
+    for (let pass = 0; pass < 2; pass += 1) {
+      let progressed = false;
+      for (const summary of summaries) {
+        if (summary.parentSessionId === null) {
+          continue;
+        }
+        const existing = getRow(db, "agy", summary.sessionId);
+        const resolvedParent = resolveProspectiveParent(
+          db,
+          "agy",
+          summary.sessionId,
+          summary.parentSessionId,
+          summary.rootSessionId,
+        );
+        const fallbackTitle = agyChildFallbackTitle(summary);
+
+        if (existing !== null && existing.parent_session_id === null) {
+          if (summary.status === "working" && !summary.killed && resolvedParent !== null) {
+            const reparented = db.run(
+              `UPDATE active_sessions
+                  SET parent_session_id = ?,
+                      logical_slot = NULL,
+                      ghostty_terminal_id = NULL,
+                      origin_kind = NULL,
+                      origin_ref = NULL,
+                      origin_subagent = 0,
+                      origin_parent_ref = NULL,
+                      unread_since = NULL,
+                      done_since = NULL,
+                      viewed_since = NULL,
+                      acked_at = NULL,
+                      title = COALESCE(title, ?),
+                      transcript_path = COALESCE(transcript_path, ?)
+                WHERE provider = 'agy' AND session_id = ?`,
+              [resolvedParent, fallbackTitle, summary.transcriptPath, summary.sessionId],
+            );
+            if (reparented.changes > 0) {
+              changed += reparented.changes;
+              progressed = true;
+            }
+          }
+          continue;
+        }
+
+        if (
+          existing === null &&
+          summary.status === "working" &&
+          !summary.killed &&
+          summary.lastModifiedAt !== null &&
+          resolvedParent !== null
+        ) {
+          const parentRow = getRow(db, "agy", resolvedParent);
+          if (parentRow !== null && summary.lastModifiedAt >= parentRow.opened_at) {
+            const started = applySubagentStart(db, {
+              kind: "SubagentStart",
+              provider: "agy",
+              sessionId: summary.sessionId,
+              parentSessionId: resolvedParent,
+              fallbackParentSessionId: summary.rootSessionId,
+              title: fallbackTitle,
+              project: parentRow.project,
+              transcriptPath: summary.transcriptPath,
+              model: null,
+              observedAt: summary.lastModifiedAt,
+            });
+            if (started === "applied") {
+              db.run(
+                "UPDATE active_sessions SET status = 'working', status_since = ?, updated_at = ? WHERE provider = 'agy' AND session_id = ?",
+                [summary.lastModifiedAt, summary.lastModifiedAt, summary.sessionId],
+              );
+              changed += 1;
+              progressed = true;
+            }
+          }
+          continue;
+        }
+
+        if (existing !== null && existing.parent_session_id !== null) {
+          const backfilled = db.run(
+            `UPDATE active_sessions
+                SET title = COALESCE(title, ?),
+                    transcript_path = COALESCE(transcript_path, ?)
+              WHERE provider = 'agy' AND session_id = ?
+                AND ((? IS NOT NULL AND title IS NULL) OR (? IS NOT NULL AND transcript_path IS NULL))`,
+            [fallbackTitle, summary.transcriptPath, summary.sessionId, fallbackTitle, summary.transcriptPath],
+          );
+          changed += backfilled.changes;
+        }
+      }
+      if (!progressed) {
+        break;
+      }
+    }
+
+    // Pass 2: remove settled/killed subagents (both native children and leaked roots) and settle missed primary Stops.
+    for (const summary of summaries) {
+      const existing = getRow(db, "agy", summary.sessionId);
+      if (existing === null) {
+        continue;
+      }
+
+      if (summary.parentSessionId !== null) {
+        if (existing.parent_session_id === null) {
+          const hasValidParent =
+            resolveProspectiveParent(db, "agy", summary.sessionId, summary.parentSessionId, summary.rootSessionId) !==
+            null;
+          if (
+            (summary.killed || summary.status === "settled" || !hasValidParent) &&
+            !hasDirectChildren(db, "agy", summary.sessionId)
+          ) {
+            changed += db.run("DELETE FROM active_sessions WHERE provider = 'agy' AND session_id = ?", [
+              summary.sessionId,
+            ]).changes;
+          }
+          continue;
+        }
+
+        if (
+          summary.killed ||
+          (summary.status === "settled" &&
+            summary.lastModifiedAt !== null &&
+            summary.lastModifiedAt >= existing.updated_at &&
+            existing.ended_at === null)
+        ) {
+          if (
+            applySubagentStop(db, {
+              kind: "SubagentStop",
+              provider: "agy",
+              sessionId: summary.sessionId,
+              observedAt: summary.lastModifiedAt ?? existing.updated_at,
+            }) === "applied"
+          ) {
+            changed += 1;
+          }
+        }
+        continue;
+      }
+
+      if (
+        existing.parent_session_id === null &&
+        (existing.status === "working" || existing.status === "waiting") &&
+        summary.status === "settled" &&
+        summary.lastModifiedAt !== null &&
+        summary.lastModifiedAt > existing.updated_at &&
+        (settleBeforeIso === null || summary.lastModifiedAt <= settleBeforeIso)
+      ) {
+        const doneStamp = summary.lastModifiedAt;
+        changed += db.run(
+          `UPDATE active_sessions
+              SET status = 'idle', status_since = ?, background_outstanding = 0,
+                  done_since = CASE
+                    WHEN (acked_at IS NULL OR ? > acked_at)
+                      AND (unread_since IS NULL OR ? > unread_since)
+                      AND (done_since IS NULL OR ? > done_since)
+                    THEN ? ELSE done_since END,
+                  unread_since = CASE
+                    WHEN (acked_at IS NULL OR ? > acked_at)
+                      AND (unread_since IS NULL OR ? > unread_since)
+                      AND (done_since IS NULL OR ? > done_since)
+                    THEN ? ELSE unread_since END,
+                  viewed_since = CASE
+                    WHEN (acked_at IS NULL OR ? > acked_at)
+                      AND (unread_since IS NULL OR ? > unread_since)
+                      AND (done_since IS NULL OR ? > done_since)
+                    THEN NULL ELSE viewed_since END
+            WHERE provider = 'agy' AND session_id = ? AND parent_session_id IS NULL
+              AND status IN ('working', 'waiting')
+              AND ? > updated_at`,
+          [
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            doneStamp,
+            summary.sessionId,
+            doneStamp,
+          ],
+        ).changes;
+      }
+    }
+
     return changed;
   });

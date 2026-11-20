@@ -25,6 +25,7 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { PROVIDER_KEYS, type Provider, type RegistryEvent } from "../protocol";
+import { enrichAgyHookPayload } from "./agy-summaries";
 import { type DiscoverClaudeGhosttyTerminal, discoverClaudeGhosttyTerminal } from "./claude-ghostty-binding";
 import { PASEO_BACKGROUND_SETTLE_GRACE_MS, ProjectionDaemon } from "./daemon";
 import { createFileDiagnostics, type DiagnosticRecord } from "./diagnostics";
@@ -272,7 +273,11 @@ const runEvent = async (args: readonly string[], deps: ResolvedDependencies): Pr
         agyHookStdout = '{"decision":"allow"}\n';
       }
 
-      const events = decodeNativeHook(providerArg, payload, deps.now());
+      const decodedPayload =
+        providerArg === "agy"
+          ? enrichAgyHookPayload(payload, join(deps.paths.home, ".gemini/antigravity-cli/conversation_summaries.db"))
+          : payload;
+      const events = decodeNativeHook(providerArg, decodedPayload, deps.now());
       if (events.length === 0) {
         return 0;
       }

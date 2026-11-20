@@ -15,6 +15,7 @@ import {
   listTitleTargets,
   pruneStaleSessions,
   sweepExpiredResults,
+  syncAgySummaries,
   syncPaseoStates,
   updateSessionActivityLines,
   updateSessionModels,
@@ -3413,5 +3414,223 @@ describe("Antigravity subagent lifecycle and 1h stale lease", () => {
       { provider: "agy", sessionId: "agy-root", isSubagent: false },
       { provider: "claude", sessionId: "claude-root", isSubagent: false },
     ]);
+  });
+
+  test("syncPaseoStates does not clobber a working agy turn on Paseo lastStatus idle, while closed still settles", () => {
+    applyRegistryEvents(db, [
+      start("agy-reactive", { provider: "agy", at: at(1) }),
+      simple("Activity", "agy-reactive", { provider: "agy", at: at(2) }),
+    ]);
+
+    const baseState = {
+      provider: "agy" as const,
+      sessionId: "agy-reactive",
+      agentId: "paseo-agy-reactive",
+      requiresAttention: false,
+      isSubagent: false,
+      parentAgentId: null,
+      attentionTimestamp: null,
+      archivedAt: null,
+      title: "Orchestrator",
+    };
+
+    // Paseo's ACP RPC already returned (`lastStatus: "idle"`), and streaming reactive updates
+    // advance `updatedAt` past the turn's PreInvocation (`at(2)`). The working turn must survive.
+    syncPaseoStates(db, [{ ...baseState, lastStatus: "idle", updatedAt: at(5) }]);
+    expect(getRow("agy-reactive", "agy")).toMatchObject({
+      status: "working",
+      status_since: at(2),
+      title: "Orchestrator",
+      origin_kind: "paseo",
+      origin_ref: "paseo-agy-reactive",
+    });
+
+    // When Paseo closes the agent (`lastStatus: "closed"`), no reactive turn can run; missed Stop settles.
+    expect(syncPaseoStates(db, [{ ...baseState, lastStatus: "closed", updatedAt: at(10) }])).toBe(1);
+    expect(getRow("agy-reactive", "agy")).toMatchObject({
+      status: "idle",
+      status_since: at(10),
+      unread_since: at(10),
+    });
+  });
+
+  test("syncAgySummaries deletes settled leaked subagent roots, reparents live leaked subagent roots, and unblocks Paseo lineage", () => {
+    const paseoOrigin: SessionOrigin = { kind: "paseo", ref: "paseo-orchestrator" };
+    // Simulate a parent and two scrubbed subagents that initially landed as top-level Paseo rows:
+    // - leaked-done already settled to idle with unread/done ledgers (zombie slat)
+    // - leaked-live is still running with a primary slot and duplicate Paseo origin_ref
+    applyRegistryEvents(db, [
+      start("parent-1", { provider: "agy", origin: paseoOrigin, at: at(1) }),
+      simple("Activity", "parent-1", { provider: "agy", at: at(2) }),
+      start("leaked-done", { provider: "agy", origin: paseoOrigin, at: at(3) }),
+      simple("Stop", "leaked-done", { provider: "agy", at: at(4) }),
+      start("leaked-live", { provider: "agy", origin: paseoOrigin, at: at(5) }),
+      simple("Activity", "leaked-live", { provider: "agy", at: at(6) }),
+    ]);
+
+    const dataVersion = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
+    expect(
+      syncAgySummaries(
+        db,
+        [
+          {
+            sessionId: "parent-1",
+            parentSessionId: null,
+            rootSessionId: null,
+            title: "Testbench Orchestrator",
+            agentName: null,
+            transcriptPath: null,
+            status: "working",
+            killed: false,
+            lastModifiedAt: at(6),
+          },
+          {
+            sessionId: "leaked-done",
+            parentSessionId: "parent-1",
+            rootSessionId: null,
+            title: null,
+            agentName: "research",
+            transcriptPath: null,
+            status: "settled",
+            killed: false,
+            lastModifiedAt: at(4),
+          },
+          {
+            sessionId: "leaked-live",
+            parentSessionId: "parent-1",
+            rootSessionId: null,
+            title: null,
+            agentName: "research",
+            transcriptPath: null,
+            status: "working",
+            killed: false,
+            lastModifiedAt: at(6),
+          },
+        ],
+        dataVersion,
+      ),
+    ).toBeGreaterThan(0);
+
+    // Settled zombie subagent is removed completely.
+    expect(getRow("leaked-done", "agy")).toBeNull();
+    // Running leaked subagent is converted into a valid native child with no slot, origin, or ledgers.
+    expect(getRow("leaked-live", "agy")).toMatchObject({
+      parent_session_id: "parent-1",
+      logical_slot: null,
+      origin_kind: null,
+      origin_ref: null,
+      unread_since: null,
+      done_since: null,
+      title: "research",
+      status: "working",
+    });
+    // Projection validates cleanly with parent-1 owning descendantCount: 1.
+    expect(readProjection(db).sessions).toMatchObject([
+      { provider: "agy", sessionId: "parent-1", descendantCount: 1, originRef: "paseo-orchestrator" },
+    ]);
+  });
+
+  test("syncAgySummaries discovers missing live children, stops killed/settled children, and repairs missed primary Stop hooks", () => {
+    applyRegistryEvents(db, [
+      start("agy-primary", { provider: "agy", at: at(1) }),
+      simple("Activity", "agy-primary", { provider: "agy", at: at(2) }),
+      simple("BackgroundWorkStarted", "agy-primary", { provider: "agy", at: at(2) }),
+      start("agy-live-parent", { provider: "agy", at: at(1) }),
+      simple("Activity", "agy-live-parent", { provider: "agy", at: at(2) }),
+    ]);
+
+    const v1 = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
+
+    // Stale dataVersion is rejected with zero mutations.
+    expect(
+      syncAgySummaries(
+        db,
+        [
+          {
+            sessionId: "agy-primary",
+            parentSessionId: null,
+            rootSessionId: null,
+            title: null,
+            agentName: null,
+            transcriptPath: null,
+            status: "settled",
+            killed: false,
+            lastModifiedAt: at(5),
+          },
+        ],
+        v1 + 99,
+      ),
+    ).toBe(0);
+
+    // Discovers missing running child under agy-live-parent, and repairs missed Stop on agy-primary once past settleBeforeIso.
+    expect(
+      syncAgySummaries(
+        db,
+        [
+          {
+            sessionId: "agy-primary",
+            parentSessionId: null,
+            rootSessionId: null,
+            title: null,
+            agentName: null,
+            transcriptPath: null,
+            status: "settled",
+            killed: false,
+            lastModifiedAt: at(5),
+          },
+          {
+            sessionId: "discovered-child",
+            parentSessionId: "agy-live-parent",
+            rootSessionId: null,
+            title: null,
+            agentName: "verifier",
+            transcriptPath: "/tmp/discovered.jsonl",
+            status: "working",
+            killed: false,
+            lastModifiedAt: at(4),
+          },
+        ],
+        v1,
+        at(6),
+      ),
+    ).toBeGreaterThan(0);
+
+    expect(getRow("agy-primary", "agy")).toMatchObject({
+      status: "idle",
+      background_outstanding: 0,
+      status_since: at(5),
+      unread_since: at(5),
+      done_since: at(5),
+      updated_at: at(2),
+    });
+    expect(getRow("discovered-child", "agy")).toMatchObject({
+      parent_session_id: "agy-live-parent",
+      title: "verifier",
+      status: "working",
+      transcript_path: "/tmp/discovered.jsonl",
+    });
+
+    // Killing discovered-child in conversation_summaries removes it even without a Stop hook.
+    expect(
+      syncAgySummaries(
+        db,
+        [
+          {
+            sessionId: "discovered-child",
+            parentSessionId: "agy-live-parent",
+            rootSessionId: null,
+            title: null,
+            agentName: "verifier",
+            transcriptPath: "/tmp/discovered.jsonl",
+            status: "settled",
+            killed: true,
+            lastModifiedAt: at(4),
+          },
+        ],
+        v1,
+        at(8),
+      ),
+    ).toBeGreaterThan(0);
+    expect(getRow("discovered-child", "agy")).toBeNull();
   });
 });

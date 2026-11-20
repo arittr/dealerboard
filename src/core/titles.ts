@@ -48,6 +48,7 @@
 import { Database } from "bun:sqlite";
 import { type FileHandle, open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { type AgySummaryObservation, agySubagentRolesFromTail, readAgyDatabaseFacts } from "./agy-summaries";
 import { type CodexSubagent, createCodexSubagentResolver } from "./codex-subagents";
 import type { SessionActivityLineUpdate, SessionModelUpdate, SessionTitleUpdate, TitleTarget } from "./registry";
 
@@ -83,6 +84,7 @@ export type SessionFactsResolverDependencies = {
 /** The facts one pass proposes: title, model, and activity-line updates, applied additively. */
 export type SessionFacts = {
   codexSubagents: CodexSubagent[];
+  agySummaries?: readonly AgySummaryObservation[];
   titles: SessionTitleUpdate[];
   models: SessionModelUpdate[];
   activities: SessionActivityLineUpdate[];
@@ -546,46 +548,6 @@ export const agyActivityFromTail = (tail: string): string | null => {
   return null;
 };
 
-const AGY_TITLE_QUERY = "SELECT title FROM conversation_summaries WHERE conversation_id = ?";
-
-/**
- * Read Antigravity conversation summaries in one per-pass read-only SQLite
- * connection. `conversation_summaries.db` runs in WAL mode (`title` starts `""`
- * at `SessionStart` and updates later in `conversation_summaries.db-wal` without
- * touching the main `.db` file's stat), so every pass re-queries directly.
- */
-const readAgyTitles = (databasePath: string | undefined, sessionIds: readonly string[]): Map<string, string> => {
-  if (databasePath === undefined || databasePath.length === 0 || sessionIds.length === 0) {
-    return new Map();
-  }
-  const titles = new Map<string, string>();
-  let db: Database | null = null;
-  try {
-    db = new Database(databasePath, { readonly: true, create: false });
-    const statement = db.query(AGY_TITLE_QUERY);
-    for (const sessionId of sessionIds) {
-      const row = statement.get(sessionId) as { title: unknown } | null;
-      if (row !== null && typeof row.title === "string") {
-        const normalized = row.title.replace(/\s+/gu, " ").trim();
-        if (normalized.length > 0) {
-          titles.set(sessionId, boundTitle(normalized));
-        }
-      }
-    }
-  } catch {
-    return new Map();
-  } finally {
-    if (db !== null) {
-      try {
-        db.close();
-      } catch {
-        // Ignore close failures after reading.
-      }
-    }
-  }
-  return titles;
-};
-
 /**
  * zcode stores auto-generated titles in its own SQLite database. The schema
  * names are pinned by live verification (Task 4 of the P1 plan); if that
@@ -649,7 +611,10 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
   const codexModelCache = new Map<string, FileStat & { model: string | null; activity: string | null }>();
   let kimiIndexCache: (FileStat & { byId: Map<string, string> }) | null = null;
   const kimiWireCache = new Map<string, FileStat & { activity: string | null }>();
-  const agyTranscriptCache = new Map<string, FileStat & { activity: string | null }>();
+  const agyTranscriptCache = new Map<
+    string,
+    FileStat & { activity: string | null; roles: ReadonlyMap<string, string> }
+  >();
   const grokCache = new Map<string, FileStat & { title: string | null; model: string | null }>();
   const grokSummaryPaths = new Map<string, string>();
 
@@ -802,19 +767,22 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
     return activity;
   };
 
-  const agyTranscriptActivity = async (path: string): Promise<string | null> => {
+  const agyTranscriptFacts = async (
+    path: string,
+  ): Promise<{ activity: string | null; roles: ReadonlyMap<string, string> }> => {
     const stat = await statPath(path);
     if (stat === null) {
-      return null;
+      return { activity: null, roles: new Map() };
     }
     const cached = agyTranscriptCache.get(path);
     if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      return cached.activity;
+      return { activity: cached.activity, roles: cached.roles };
     }
     const tail = await readTail(path, TAIL_BYTES);
     const activity = tail === null ? null : agyActivityFromTail(tail);
-    agyTranscriptCache.set(path, { ...stat, activity });
-    return activity;
+    const roles = tail === null ? new Map<string, string>() : agySubagentRolesFromTail(tail);
+    agyTranscriptCache.set(path, { ...stat, activity, roles });
+    return { activity, roles };
   };
 
   return {
@@ -823,17 +791,37 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
         targets.filter((target) => target.provider === "codex").map((target) => target.sessionId),
       );
       const codexChildIds = new Set(codexSubagents.map((child) => child.sessionId));
+      const agyTargets = targets.filter((target) => target.provider === "agy");
+      const agyDb =
+        agyTargets.length > 0
+          ? readAgyDatabaseFacts(agyTargets, dependencies.agyDatabasePath)
+          : {
+              titlesById: new Map<string, string>(),
+              summaries: [],
+              summariesById: new Map<string, AgySummaryObservation>(),
+            };
+      const agyActivityBySession = new Map<string, string | null>();
+      const agyRoleByChildId = new Map<string, string>();
+      for (const agyTarget of agyTargets) {
+        if (agyTarget.transcriptPath !== null) {
+          const facts = await agyTranscriptFacts(agyTarget.transcriptPath);
+          agyActivityBySession.set(agyTarget.sessionId, facts.activity);
+          for (const [childId, role] of facts.roles) {
+            agyRoleByChildId.set(childId, role);
+          }
+        }
+      }
       const titles: SessionTitleUpdate[] = [];
       const models: SessionModelUpdate[] = [];
       const activities: SessionActivityLineUpdate[] = [];
       let codexById: Map<string, string> | null = null;
       let kimiById: Map<string, string> | null = null;
       let zcodeById: Map<string, string> | null = null;
-      let agyById: Map<string, string> | null = null;
       for (const target of targets) {
         let resolvedTitle: string | null = null;
         let resolvedModel: string | null = null;
         let resolvedActivity: string | null = null;
+        let onlyIfUntitled = false;
         if (target.provider === "claude" && target.transcriptPath !== null) {
           const facts = await claudeFacts(target.transcriptPath);
           resolvedTitle = facts.title;
@@ -859,21 +847,22 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
           );
           resolvedTitle = zcodeById.get(target.sessionId) ?? null;
         } else if (target.provider === "agy") {
-          if (!(target.isSubagent === true && target.title !== null)) {
-            agyById ??= readAgyTitles(
-              dependencies.agyDatabasePath,
-              targets
-                .filter(
-                  (candidate) =>
-                    candidate.provider === "agy" && !(candidate.isSubagent === true && candidate.title !== null),
-                )
-                .map((candidate) => candidate.sessionId),
-            );
-            resolvedTitle = agyById.get(target.sessionId) ?? null;
+          if (target.isSubagent === true) {
+            const roleTitle = agyRoleByChildId.get(target.sessionId) ?? null;
+            const summary = agyDb.summariesById.get(target.sessionId);
+            const genericAgentName = summary?.agentName ?? null;
+            if (roleTitle !== null && (target.title === null || target.title === genericAgentName)) {
+              resolvedTitle = roleTitle;
+            } else if (target.title === null) {
+              const fallbackAgentTitle =
+                genericAgentName !== null && genericAgentName !== "self" ? genericAgentName : null;
+              resolvedTitle = agyDb.titlesById.get(target.sessionId) ?? fallbackAgentTitle;
+              onlyIfUntitled = true;
+            }
+          } else {
+            resolvedTitle = agyDb.titlesById.get(target.sessionId) ?? null;
           }
-          if (target.transcriptPath !== null) {
-            resolvedActivity = await agyTranscriptActivity(target.transcriptPath);
-          }
+          resolvedActivity = agyActivityBySession.get(target.sessionId) ?? null;
         } else if (target.provider === "grok") {
           const facts = await grokFacts(target.sessionId);
           resolvedTitle = facts.title;
@@ -890,9 +879,7 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
             provider: target.provider,
             sessionId: target.sessionId,
             title: resolvedTitle,
-            // The hook's agentName can land between this snapshot and the write-back, so an agy
-            // subagent's summary title may only fill a row that is still untitled.
-            ...(target.provider === "agy" && target.isSubagent === true ? { onlyIfUntitled: true } : {}),
+            ...(onlyIfUntitled ? { onlyIfUntitled: true } : {}),
           });
         }
         if (resolvedModel !== null && resolvedModel !== target.model) {
@@ -902,7 +889,13 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
           activities.push({ provider: target.provider, sessionId: target.sessionId, activityLine: resolvedActivity });
         }
       }
-      return { titles, models, activities, codexSubagents };
+      return {
+        titles,
+        models,
+        activities,
+        codexSubagents,
+        ...(agyDb.summaries.length > 0 ? { agySummaries: agyDb.summaries } : {}),
+      };
     },
   };
 };

@@ -1076,21 +1076,27 @@ and exit code `0`.
   stamps unread. Ordinary `Stop` keeps `working` while `fullyIdle === false`
   (background task or subagent wakeup pending) and settles `idle` (stamping
   unread and done) when `fullyIdle !== false`.
-- Native subagents (`invoke_subagent` and `swarm`) carry `parentConversationId`
-  (plus `rootConversationId` fallback and `agentName` role titles; the generic
-  `"self"` type normalizes to `null` so summary titles can fill in). They
-  project under their parent card's descendant badge and subagent tree; stopping
-  an intermediate `swarm` coordinator retains live nested helpers until leaf
-  workers finish, then cleans up bottom-up.
+- Native subagents (`invoke_subagent` and `swarm`) resolve `parent_conversation_id`
+  (plus root-ancestor fallback, `agent_name`, and `invoke_subagent` `Role`
+  titles; the generic `"self"` type normalizes to `null` so summary or `Role`
+  titles fill in) from `<appDataDir>/conversation_summaries.db` when external
+  `agy` builds scrub `parentConversationId` from hook stdin, and reconcile
+  settled/killed children and missed `Stop` hooks on the daemon's summary pass.
+  They project under their parent card's descendant badge and subagent tree;
+  stopping an intermediate `swarm` coordinator retains live nested helpers until
+  leaf workers finish, then cleans up bottom-up.
 - Sessions launched through Paseo (`"provider": "antigravity"`) unwrap Paseo's
-  `"plugin:{...}"` `conversationId` envelope to link exact `paseo://` routes,
-  agent titles, attention flags, and concrete `runtimeInfo.model` IDs (`"auto"`
-  is ignored). Direct CLI sessions flash on tap.
-- The daemon resolves auto-generated titles per pass from Antigravity's WAL
-  SQLite database `~/.gemini/antigravity-cli/conversation_summaries.db`
-  (read-only, no stat cache) and classifies `PLANNER_RESPONSE` `tool_calls` from
-  `transcript.jsonl` into bounded `File`, `Command`, `Search`, `Request`, or
-  `Tool` categories.
+  `"plugin:{...}"` `conversationId` or `sessionId` envelope to link exact
+  `paseo://` routes, agent titles, attention flags, and concrete
+  `runtimeInfo.model` IDs (`"auto"` is ignored); Paseo `lastStatus: "idle"` does
+  not preempt reactive `agy` ACP turns, while `lastStatus: "closed"` settles
+  missed stops. Direct CLI sessions flash on tap.
+- The daemon resolves auto-generated titles and summary state per pass from the
+  session's product-specific WAL SQLite database
+  `<appDataDir>/conversation_summaries.db` (`antigravity-cli`, `antigravity`,
+  `antigravity-ide`; read-only, no stat cache) and classifies `PLANNER_RESPONSE`
+  `tool_calls` from `transcript.jsonl` into bounded `File`, `Command`, `Search`,
+  `Request`, or `Tool` categories.
 - Antigravity CLI exposes no `SessionEnd` hook, so `agy` shares ZCode's 1-hour
   stale-session lease (while preserving unviewed finished results).
 

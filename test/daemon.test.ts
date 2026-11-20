@@ -1246,4 +1246,67 @@ describe("ProjectionDaemon maintenance", () => {
       second.daemon.stop();
     }
   });
+
+  test("applies agySummaries from resolveFacts and republishes without external data_version changes", async () => {
+    apply([
+      {
+        kind: "SessionStart",
+        provider: "agy",
+        sessionId: "parent-agy",
+        title: "Orchestrator",
+        project: "testbench",
+        ghosttyTerminalId: null,
+        transcriptPath: null,
+        model: "gemini-4-carbon-high",
+        observedAt: "2026-08-06T00:00:00.000Z",
+      },
+      { kind: "Activity", provider: "agy", sessionId: "parent-agy", observedAt: "2026-08-06T00:00:01.000Z" },
+      {
+        kind: "SessionStart",
+        provider: "agy",
+        sessionId: "leaked-sub",
+        title: null,
+        project: "testbench",
+        ghosttyTerminalId: null,
+        transcriptPath: null,
+        model: "gemini-4-carbon-high",
+        observedAt: "2026-08-06T00:00:02.000Z",
+      },
+      { kind: "Stop", provider: "agy", sessionId: "leaked-sub", observedAt: "2026-08-06T00:00:03.000Z" },
+    ]);
+
+    const harness = makeHarness({
+      now: () => "2026-08-06T00:00:10.000Z",
+      nowMs: () => Date.parse("2026-08-06T00:00:10.000Z"),
+      resolveFacts: async () => ({
+        titles: [],
+        models: [],
+        activities: [],
+        codexSubagents: [],
+        agySummaries: [
+          {
+            sessionId: "leaked-sub",
+            parentSessionId: "parent-agy",
+            rootSessionId: null,
+            title: null,
+            agentName: "research",
+            transcriptPath: null,
+            status: "settled",
+            killed: false,
+            lastModifiedAt: "2026-08-06T00:00:03.000Z",
+          },
+        ],
+      }),
+    });
+
+    harness.daemon.start();
+    try {
+      expect(readSnapshotFile().sessions.map((s) => s.sessionId)).toEqual(["parent-agy", "leaked-sub"]);
+      await settle();
+      harness.tick();
+      expect(readSnapshotFile().sessions.map((s) => s.sessionId)).toEqual(["parent-agy"]);
+    } finally {
+      harness.daemon.stop();
+    }
+  });
 });

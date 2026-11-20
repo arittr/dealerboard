@@ -762,4 +762,67 @@ describe("createPaseoAgentStateLoader", () => {
     });
     expect(await loader(AGENTS_DIR)).toMatchObject([{ provider: "agy", sessionId: "fallback-conv" }]);
   });
+
+  test("unwraps plugin:{...} data.sessionId and falls back to pluginProviderPersistence.data.sessionId", async () => {
+    const path = join(AGENTS_DIR, "work/agent-1.json");
+    const sessionId = "61be4228-5af5-4e83-a7dc-65d40bab8b60";
+    const wrapped = `plugin:${JSON.stringify({ version: 1, data: { sessionId } })}`;
+    const { loader, fs } = makeLoader({
+      dirs: oneRecordFs(),
+      stats: { [path]: { mtimeMs: 100, size: 500 } },
+      files: {
+        [path]: agentRecord({
+          provider: "antigravity",
+          title: "sen creds feedback",
+          lastStatus: "running",
+          runtimeInfo: {
+            provider: "antigravity",
+            sessionId: wrapped,
+            model: "gemini-4-carbon",
+            thinkingOptionId: "high",
+            modeId: "full-access",
+          },
+          persistence: {
+            provider: "antigravity",
+            sessionId: wrapped,
+            metadata: {
+              pluginProviderPersistence: { version: 1, data: { sessionId } },
+              cwd: "/Users/test/sen-core-v2",
+            },
+          },
+        }),
+      },
+    });
+    expect(await loader(AGENTS_DIR)).toEqual([
+      {
+        provider: "agy",
+        sessionId,
+        agentId: "agent-1",
+        requiresAttention: true,
+        isSubagent: false,
+        parentAgentId: null,
+        attentionTimestamp: null,
+        updatedAt: null,
+        archivedAt: null,
+        title: "sen creds feedback",
+        lastStatus: "running",
+        model: "gemini-4-carbon",
+      },
+    ]);
+
+    // Also falls back to pluginProviderPersistence.data.sessionId when runtimeInfo/persistence.sessionId are unusable.
+    fs.stats.set(path, { mtimeMs: 101, size: 501 });
+    fs.files.set(
+      path,
+      agentRecord({
+        provider: "antigravity",
+        runtimeInfo: {},
+        persistence: {
+          sessionId: 'plugin:{"version":1}',
+          metadata: { pluginProviderPersistence: { version: 1, data: { sessionId: "fallback-session-id" } } },
+        },
+      }),
+    );
+    expect(await loader(AGENTS_DIR)).toMatchObject([{ provider: "agy", sessionId: "fallback-session-id" }]);
+  });
 });

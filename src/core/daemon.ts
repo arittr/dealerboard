@@ -48,6 +48,7 @@ import {
   type PaseoSyncState,
   pruneStaleSessions,
   sweepExpiredResults,
+  syncAgySummaries,
   syncCodexSubagents,
   updateSessionActivityLines,
   updateSessionModels,
@@ -81,6 +82,8 @@ export const CLOCK_JUMP_MS = 30_000;
  * wakes a turn whose hooks re-raise working.
  */
 export const PASEO_BACKGROUND_SETTLE_GRACE_MS = 10 * 60 * 1000;
+/** Grace window before an Antigravity summary settle repairs a missed Stop hook. */
+export const AGY_SUMMARY_SETTLE_GRACE_MS = 2_000;
 /**
  * A poll gap in [TICK_STALL_MS, CLOCK_JUMP_MS) is an awake event-loop stall
  * long enough to blank the board (the app treats a 10s-old file as a dead
@@ -308,6 +311,18 @@ export class ProjectionDaemon {
         if (
           facts.codexSubagents.length > 0 &&
           syncCodexSubagents(this.connection, facts.codexSubagents, dataVersion) > 0
+        ) {
+          changed = true;
+        }
+        if (
+          facts.agySummaries !== undefined &&
+          facts.agySummaries.length > 0 &&
+          syncAgySummaries(
+            this.connection,
+            facts.agySummaries,
+            dataVersion,
+            new Date(nowMs - AGY_SUMMARY_SETTLE_GRACE_MS).toISOString(),
+          ) > 0
         ) {
           changed = true;
         }

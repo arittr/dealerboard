@@ -125,17 +125,26 @@ const isoTimestampFrom = (value: unknown): string | null => {
   return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 };
 
+const pluginSessionIdFromData = (data: unknown): string | null => {
+  if (!isRecord(data)) {
+    return null;
+  }
+  for (const key of ["conversationId", "sessionId"]) {
+    const candidate = data[key];
+    if (typeof candidate === "string" && candidate.length > 0) {
+      return boundString(candidate);
+    }
+  }
+  return null;
+};
+
 const unwrapSessionId = (raw: string): string | null => {
   if (!raw.startsWith("plugin:")) {
     return raw.length > 0 ? boundString(raw) : null;
   }
   try {
     const parsed: unknown = JSON.parse(raw.slice("plugin:".length));
-    if (!isRecord(parsed) || !isRecord(parsed["data"])) {
-      return null;
-    }
-    const conversationId = parsed["data"]["conversationId"];
-    return typeof conversationId === "string" && conversationId.length > 0 ? boundString(conversationId) : null;
+    return isRecord(parsed) ? pluginSessionIdFromData(parsed["data"]) : null;
   } catch {
     return null;
   }
@@ -157,11 +166,8 @@ const sessionIdFrom = (value: Record<string, unknown>, container: string): strin
   }
   if (container === "persistence" && isRecord(nested["metadata"])) {
     const pluginPersistence = nested["metadata"]["pluginProviderPersistence"];
-    if (isRecord(pluginPersistence) && isRecord(pluginPersistence["data"])) {
-      const conversationId = pluginPersistence["data"]["conversationId"];
-      if (typeof conversationId === "string" && conversationId.length > 0) {
-        return boundString(conversationId);
-      }
+    if (isRecord(pluginPersistence)) {
+      return pluginSessionIdFromData(pluginPersistence["data"]);
     }
   }
   return null;

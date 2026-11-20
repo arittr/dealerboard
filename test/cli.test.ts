@@ -910,6 +910,120 @@ describe("event ingress", () => {
     expect(claudeEmpty.stderr()).toBe("");
   });
 
+  test("resolves scrubbed agy subagent parentage, root fallback, and agentName from product conversation_summaries.db at hook time", async () => {
+    initRegistry();
+    const productRoot = join(tempHome, ".gemini", "antigravity");
+    mkdirSync(productRoot, { recursive: true });
+    const summaryDbPath = join(productRoot, "conversation_summaries.db");
+    const summaryDb = new Database(summaryDbPath, { create: true, readwrite: true });
+    try {
+      summaryDb.exec("PRAGMA journal_mode = WAL");
+      summaryDb.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          agent_name TEXT NOT NULL DEFAULT '',
+          parent_conversation_id TEXT NOT NULL DEFAULT ''
+        );
+      `);
+      summaryDb.run(
+        "INSERT INTO conversation_summaries (conversation_id, agent_name, parent_conversation_id) VALUES (?, ?, ?)",
+        ["coord-1", "", ""],
+      );
+      summaryDb.run(
+        "INSERT INTO conversation_summaries (conversation_id, agent_name, parent_conversation_id) VALUES (?, ?, ?)",
+        ["worker-1", "worker", "coord-1"],
+      );
+      summaryDb.run(
+        "INSERT INTO conversation_summaries (conversation_id, agent_name, parent_conversation_id) VALUES (?, ?, ?)",
+        ["helper-1", "research", "worker-1"],
+      );
+    } finally {
+      summaryDb.close();
+    }
+
+    const transcriptFor = (id: string): string =>
+      join(productRoot, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
+    const env = { PASEO_AGENT_ID: "paseo-parent" };
+
+    // Register primary coord-1 under Paseo.
+    await runCli(
+      ["event", "agy"],
+      makeHarness({
+        environment: env,
+        stdin: stdinOf(
+          JSON.stringify({
+            hookEventName: "PreInvocation",
+            conversationId: "coord-1",
+            transcriptPath: transcriptFor("coord-1"),
+            modelName: "gemini-4-carbon-high",
+            cwd: "/Users/test/dealerboard",
+          }),
+        ),
+      }).deps,
+    );
+
+    // Subagent helper-1 arrives with scrubbed HookArgsCommon (no parentConversationId, rootConversationId, or agentName),
+    // and intermediate worker-1 is unregistered so rootConversationId fallback to coord-1 is required.
+    await runCli(
+      ["event", "agy"],
+      makeHarness({
+        environment: env,
+        stdin: stdinOf(
+          JSON.stringify({
+            hookEventName: "PreInvocation",
+            conversationId: "helper-1",
+            transcriptPath: transcriptFor("helper-1"),
+            modelName: "gemini-4-carbon-high",
+            cwd: "/Users/test/dealerboard",
+          }),
+        ),
+      }).deps,
+    );
+
+    expect(listRows()).toMatchObject([
+      {
+        provider: "agy",
+        sessionId: "coord-1",
+        parentSessionId: null,
+        logicalSlot: 1,
+        originKind: "paseo",
+        originRef: "paseo-parent",
+      },
+      {
+        provider: "agy",
+        sessionId: "helper-1",
+        parentSessionId: "coord-1",
+        logicalSlot: null,
+        title: "research",
+        status: "working",
+        originKind: null,
+        originRef: null,
+      },
+    ]);
+    expect(projectedRows()).toMatchObject([{ sessionId: "coord-1", descendantCount: 1 }]);
+
+    // When helper-1 stops with fullyIdle: true, it deletes cleanly via SubagentStop instead of stranding an idle slat.
+    await runCli(
+      ["event", "agy"],
+      makeHarness({
+        environment: env,
+        now: () => LATER,
+        stdin: stdinOf(
+          JSON.stringify({
+            hookEventName: "Stop",
+            conversationId: "helper-1",
+            transcriptPath: transcriptFor("helper-1"),
+            fullyIdle: true,
+            terminationReason: "NO_TOOL_CALL",
+          }),
+        ),
+      }).deps,
+    );
+
+    expect(listRows().map((row) => row.sessionId)).toEqual(["coord-1"]);
+  });
+
   test("returns zero for extra event arguments", async () => {
     initRegistry();
     const harness = makeHarness({ stdin: stdinOf(startEvent("s1")) });
