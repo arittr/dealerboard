@@ -1085,6 +1085,12 @@ and exit code `0`.
   They project under their parent card's descendant badge and subagent tree;
   stopping an intermediate `swarm` coordinator retains live nested helpers until
   leaf workers finish, then cleans up bottom-up.
+- Orchestrator sessions (`gemini-pro-orchestrator*`) that hand implementation
+  slices via `exit_plan_mode` to `gemini-flash-worker-agy` inside the same
+  `conversationId` preserve the orchestrator model on the primary card and
+  project an indented native child slat (`${conversationId}:worker`) titled from
+  the sanitized `exit_plan_mode` heading while the worker slice runs, removing
+  it on `enter_plan_mode` handback, orchestrator resumption, or turn settle.
 - Sessions launched through Paseo (`"provider": "antigravity"`) unwrap Paseo's
   `"plugin:{...}"` `conversationId` or `sessionId` envelope to link exact
   `paseo://` routes, agent titles, attention flags, and concrete
@@ -1095,8 +1101,8 @@ and exit code `0`.
   session's product-specific WAL SQLite database
   `<appDataDir>/conversation_summaries.db` (`antigravity-cli`, `antigravity`,
   `antigravity-ide`; read-only, no stat cache) and classifies `PLANNER_RESPONSE`
-  `tool_calls` from `transcript.jsonl` into bounded `File`, `Command`, `Search`,
-  `Request`, or `Tool` categories.
+  `tool_calls` from `transcript.jsonl` into bounded `Plan`, `File`, `Command`,
+  `Search`, `Request`, or `Tool` categories.
 - Antigravity CLI exposes no `SessionEnd` hook, so `agy` shares ZCode's 1-hour
   stale-session lease (while preserving unviewed finished results).
 

@@ -49,6 +49,7 @@ import {
   pruneStaleSessions,
   sweepExpiredResults,
   syncAgySummaries,
+  syncAgyWorkers,
   syncCodexSubagents,
   updateSessionActivityLines,
   updateSessionModels,
@@ -323,6 +324,13 @@ export class ProjectionDaemon {
             dataVersion,
             new Date(nowMs - AGY_SUMMARY_SETTLE_GRACE_MS).toISOString(),
           ) > 0
+        ) {
+          changed = true;
+        }
+        if (
+          facts.agyWorkers !== undefined &&
+          facts.agyWorkers.length > 0 &&
+          syncAgyWorkers(this.connection, facts.agyWorkers, dataVersion) > 0
         ) {
           changed = true;
         }

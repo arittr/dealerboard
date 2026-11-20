@@ -49,6 +49,13 @@ import { Database } from "bun:sqlite";
 import { type FileHandle, open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { type AgySummaryObservation, agySubagentRolesFromTail, readAgyDatabaseFacts } from "./agy-summaries";
+import {
+  type AgyOrchestratorWorker,
+  agyActivityFromToolCall,
+  agyParentFromWorkerSessionId,
+  createAgyWorkerResolver,
+  isAgyWorkerModel,
+} from "./agy-workers";
 import { type CodexSubagent, createCodexSubagentResolver } from "./codex-subagents";
 import type { SessionActivityLineUpdate, SessionModelUpdate, SessionTitleUpdate, TitleTarget } from "./registry";
 
@@ -85,6 +92,7 @@ export type SessionFactsResolverDependencies = {
 export type SessionFacts = {
   codexSubagents: CodexSubagent[];
   agySummaries?: readonly AgySummaryObservation[];
+  agyWorkers?: readonly AgyOrchestratorWorker[];
   titles: SessionTitleUpdate[];
   models: SessionModelUpdate[];
   activities: SessionActivityLineUpdate[];
@@ -492,28 +500,13 @@ const kimiActivityFromTail = (tail: string): string | null =>
     return (isRecord(event["args"]) ? activityCategoryFrom(event["args"]) : null) ?? "Tool";
   });
 
-const AGY_FILE_KEYS = ["Path", "TargetFile", "AbsolutePath", "file_path", "path"] as const;
-const AGY_COMMAND_KEYS = ["CommandLine", "command", "cmd"] as const;
-const AGY_SEARCH_KEYS = ["Query", "SearchPath", "Pattern", "query", "pattern"] as const;
-const AGY_URL_KEYS = ["Url", "url"] as const;
-
-const hasNonEmptyAgyArg = (args: Record<string, unknown>, keys: readonly string[]): boolean => {
-  for (const key of keys) {
-    const value = args[key];
-    if (typeof value === "string" && value.length > 0 && value !== "null" && value !== '""') {
-      return true;
-    }
-  }
-  return false;
-};
-
 /**
  * The last tool call in an Antigravity `transcript.jsonl` tail: `PLANNER_RESPONSE`
  * records carry `tool_calls` arrays whose `args` record JSON-serialized values
  * keyed by parameter name. Only a fixed semantic category crosses the wire;
  * argument contents stay local.
  */
-export const agyActivityFromTail = (tail: string): string | null => {
+export const agyActivityFromTail = (tail: string, role: "primary" | "worker" = "primary"): string | null => {
   const lines = tail.split("\n");
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index];
@@ -529,20 +522,23 @@ export const agyActivityFromTail = (tail: string): string | null => {
     if (!isRecord(parsed) || parsed["type"] !== "PLANNER_RESPONSE" || !Array.isArray(parsed["tool_calls"])) {
       continue;
     }
+    const workerStep = isAgyWorkerModel(parsed["model"]);
+    if ((role === "worker") !== workerStep) {
+      continue;
+    }
     const calls = parsed["tool_calls"];
     for (let callIndex = calls.length - 1; callIndex >= 0; callIndex -= 1) {
       const call = calls[callIndex];
-      if (!isRecord(call) || typeof call["name"] !== "string" || call["name"].length === 0) {
+      if (!isRecord(call)) {
         continue;
       }
-      const args = isRecord(call["args"]) ? call["args"] : null;
-      if (args !== null) {
-        if (hasNonEmptyAgyArg(args, AGY_FILE_KEYS)) return "File";
-        if (hasNonEmptyAgyArg(args, AGY_COMMAND_KEYS)) return "Command";
-        if (hasNonEmptyAgyArg(args, AGY_SEARCH_KEYS)) return "Search";
-        if (hasNonEmptyAgyArg(args, AGY_URL_KEYS)) return "Request";
+      if (role === "worker" && call["name"] === "enter_plan_mode") {
+        continue;
       }
-      return "Tool";
+      const category = agyActivityFromToolCall(call);
+      if (category !== null) {
+        return category;
+      }
     }
   }
   return null;
@@ -593,6 +589,7 @@ const readZcodeTitles = (databasePath: string, sessionIds: readonly string[]): M
 
 export const createSessionFactsResolver = (dependencies: SessionFactsResolverDependencies): SessionFactsResolver => {
   const resolveCodexSubagents = createCodexSubagentResolver(dependencies.codexDatabasePath);
+  const resolveAgyWorkers = createAgyWorkerResolver();
   const statPath = dependencies.statPath ?? defaultStatPath;
   const readTail = dependencies.readTail ?? defaultReadTail;
   const readWhole = dependencies.readWhole ?? defaultReadWhole;
@@ -613,7 +610,11 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
   const kimiWireCache = new Map<string, FileStat & { activity: string | null }>();
   const agyTranscriptCache = new Map<
     string,
-    FileStat & { activity: string | null; roles: ReadonlyMap<string, string> }
+    FileStat & {
+      primaryActivity: string | null;
+      workerActivity: string | null;
+      roles: ReadonlyMap<string, string>;
+    }
   >();
   const grokCache = new Map<string, FileStat & { title: string | null; model: string | null }>();
   const grokSummaryPaths = new Map<string, string>();
@@ -769,20 +770,29 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
 
   const agyTranscriptFacts = async (
     path: string,
-  ): Promise<{ activity: string | null; roles: ReadonlyMap<string, string> }> => {
+  ): Promise<{
+    primaryActivity: string | null;
+    workerActivity: string | null;
+    roles: ReadonlyMap<string, string>;
+  }> => {
     const stat = await statPath(path);
     if (stat === null) {
-      return { activity: null, roles: new Map() };
+      return { primaryActivity: null, workerActivity: null, roles: new Map() };
     }
     const cached = agyTranscriptCache.get(path);
     if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      return { activity: cached.activity, roles: cached.roles };
+      return {
+        primaryActivity: cached.primaryActivity,
+        workerActivity: cached.workerActivity,
+        roles: cached.roles,
+      };
     }
     const tail = await readTail(path, TAIL_BYTES);
-    const activity = tail === null ? null : agyActivityFromTail(tail);
+    const primaryActivity = tail === null ? null : agyActivityFromTail(tail, "primary");
+    const workerActivity = tail === null ? null : agyActivityFromTail(tail, "worker");
     const roles = tail === null ? new Map<string, string>() : agySubagentRolesFromTail(tail);
-    agyTranscriptCache.set(path, { ...stat, activity, roles });
-    return { activity, roles };
+    agyTranscriptCache.set(path, { ...stat, primaryActivity, workerActivity, roles });
+    return { primaryActivity, workerActivity, roles };
   };
 
   return {
@@ -792,22 +802,33 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
       );
       const codexChildIds = new Set(codexSubagents.map((child) => child.sessionId));
       const agyTargets = targets.filter((target) => target.provider === "agy");
+      const agyDbTargets = agyTargets.filter((target) => agyParentFromWorkerSessionId(target.sessionId) === null);
+      const agyPrimaryTargets = agyDbTargets.filter((target) => target.isSubagent !== true);
+      const agyWorkerFactsByParent = await resolveAgyWorkers(agyPrimaryTargets);
+      const agyWorkers = [...agyWorkerFactsByParent.values()].flatMap((entry) =>
+        entry.worker !== null ? [entry.worker] : [],
+      );
       const agyDb =
-        agyTargets.length > 0
-          ? readAgyDatabaseFacts(agyTargets, dependencies.agyDatabasePath)
+        agyDbTargets.length > 0
+          ? readAgyDatabaseFacts(agyDbTargets, dependencies.agyDatabasePath)
           : {
               titlesById: new Map<string, string>(),
               summaries: [],
               summariesById: new Map<string, AgySummaryObservation>(),
             };
-      const agyActivityBySession = new Map<string, string | null>();
+      const agyTailBySession = new Map<string, { primaryActivity: string | null; workerActivity: string | null }>();
       const agyRoleByChildId = new Map<string, string>();
       for (const agyTarget of agyTargets) {
         if (agyTarget.transcriptPath !== null) {
           const facts = await agyTranscriptFacts(agyTarget.transcriptPath);
-          agyActivityBySession.set(agyTarget.sessionId, facts.activity);
-          for (const [childId, role] of facts.roles) {
-            agyRoleByChildId.set(childId, role);
+          agyTailBySession.set(agyTarget.sessionId, {
+            primaryActivity: facts.primaryActivity,
+            workerActivity: facts.workerActivity,
+          });
+          if (agyParentFromWorkerSessionId(agyTarget.sessionId) === null) {
+            for (const [childId, role] of facts.roles) {
+              agyRoleByChildId.set(childId, role);
+            }
           }
         }
       }
@@ -847,7 +868,14 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
           );
           resolvedTitle = zcodeById.get(target.sessionId) ?? null;
         } else if (target.provider === "agy") {
-          if (target.isSubagent === true) {
+          const workerParentId = agyParentFromWorkerSessionId(target.sessionId);
+          const tailFacts = agyTailBySession.get(target.sessionId);
+          if (workerParentId !== null) {
+            const parentFacts = agyWorkerFactsByParent.get(workerParentId);
+            resolvedTitle = parentFacts?.worker?.title ?? null;
+            resolvedModel = parentFacts?.worker?.model ?? null;
+            resolvedActivity = tailFacts?.workerActivity ?? parentFacts?.workerActivity ?? null;
+          } else if (target.isSubagent === true) {
             const roleTitle = agyRoleByChildId.get(target.sessionId) ?? null;
             const summary = agyDb.summariesById.get(target.sessionId);
             const genericAgentName = summary?.agentName ?? null;
@@ -859,10 +887,19 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
               resolvedTitle = agyDb.titlesById.get(target.sessionId) ?? fallbackAgentTitle;
               onlyIfUntitled = true;
             }
+            resolvedActivity = tailFacts?.primaryActivity ?? null;
           } else {
+            const primaryFacts = agyWorkerFactsByParent.get(target.sessionId);
             resolvedTitle = agyDb.titlesById.get(target.sessionId) ?? null;
+            if (
+              primaryFacts?.parentModel !== undefined &&
+              primaryFacts.parentModel !== null &&
+              (target.model === null || isAgyWorkerModel(target.model))
+            ) {
+              resolvedModel = primaryFacts.parentModel;
+            }
+            resolvedActivity = tailFacts?.primaryActivity ?? primaryFacts?.primaryActivity ?? null;
           }
-          resolvedActivity = agyActivityBySession.get(target.sessionId) ?? null;
         } else if (target.provider === "grok") {
           const facts = await grokFacts(target.sessionId);
           resolvedTitle = facts.title;
@@ -895,6 +932,7 @@ export const createSessionFactsResolver = (dependencies: SessionFactsResolverDep
         activities,
         codexSubagents,
         ...(agyDb.summaries.length > 0 ? { agySummaries: agyDb.summaries } : {}),
+        ...(agyWorkers.length > 0 ? { agyWorkers } : {}),
       };
     },
   };

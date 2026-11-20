@@ -52,6 +52,7 @@
 import type { Database } from "bun:sqlite";
 import type { Provider, RegistryEvent, SessionOriginKind, SessionStatus } from "../protocol";
 import type { AgySummaryObservation } from "./agy-summaries";
+import { type AgyOrchestratorWorker, agyWorkerSessionId } from "./agy-workers";
 import type { CodexSubagent } from "./codex-subagents";
 import type { EvenerCollectorUpdate } from "./evener";
 import type { PaseoAgentStatus } from "./paseo";
@@ -98,6 +99,7 @@ type SessionRow = {
   origin_parent_ref: string | null;
   unread_since: string | null;
   ended_at: string | null;
+  status_since: string | null;
   opened_at: string;
   updated_at: string;
 };
@@ -107,10 +109,12 @@ const COLUMNS =
 
 const getRow = (db: Database, provider: Provider, sessionId: string): SessionRow | null =>
   db
-    // origin_parent_ref and ended_at postdate COLUMNS (schema v7 and v17)
+    // origin_parent_ref, ended_at, and status_since postdate COLUMNS
     // and the INSERT column lists stay frozen — select them here so callers
     // can see the stored values.
-    .query(`SELECT ${COLUMNS}, origin_parent_ref, ended_at FROM active_sessions WHERE provider = ? AND session_id = ?`)
+    .query(
+      `SELECT ${COLUMNS}, origin_parent_ref, ended_at, status_since FROM active_sessions WHERE provider = ? AND session_id = ?`,
+    )
     .get(provider, sessionId) as SessionRow | null;
 
 const toActiveSession = (row: SessionRow): ActiveSession => ({
@@ -567,6 +571,16 @@ const applyStop = (db: Database, event: StatusEvent): MutationResult => {
      WHERE provider = ? AND session_id = ?`,
     [event.observedAt, event.observedAt, event.observedAt, event.observedAt, event.provider, event.sessionId],
   );
+  if (result.changes > 0 && event.provider === "agy") {
+    const settled = getRow(db, "agy", event.sessionId);
+    const workerId = settled?.background_outstanding === 0 ? agyWorkerSessionId(event.sessionId) : null;
+    if (workerId !== null) {
+      db.run("DELETE FROM active_sessions WHERE provider = 'agy' AND session_id = ? AND parent_session_id = ?", [
+        workerId,
+        event.sessionId,
+      ]);
+    }
+  }
   return result.changes > 0 ? "applied" : "ignored";
 };
 
@@ -580,6 +594,15 @@ const applyStopFailure = (db: Database, event: StatusEvent): MutationResult => {
      WHERE provider = ? AND session_id = ?`,
     [event.observedAt, event.observedAt, event.observedAt, event.provider, event.sessionId],
   );
+  if (result.changes > 0 && event.provider === "agy") {
+    const workerId = agyWorkerSessionId(event.sessionId);
+    if (workerId !== null) {
+      db.run("DELETE FROM active_sessions WHERE provider = 'agy' AND session_id = ? AND parent_session_id = ?", [
+        workerId,
+        event.sessionId,
+      ]);
+    }
+  }
   return result.changes > 0 ? "applied" : "ignored";
 };
 
@@ -1240,7 +1263,7 @@ export const syncPaseoStates = (
       }
       if (state.model !== undefined && state.model !== null) {
         const modelResult = db.run(
-          "UPDATE active_sessions SET model = ? WHERE provider = ? AND session_id = ? AND parent_session_id IS NULL AND model IS NULL",
+          "UPDATE active_sessions SET model = ? WHERE provider = ? AND session_id = ? AND parent_session_id IS NULL AND (model IS NULL OR (provider = 'agy' AND model LIKE '%-worker-agy'))",
           [state.model, state.provider, state.sessionId],
         );
         changed += modelResult.changes;
@@ -1915,8 +1938,134 @@ export const syncAgySummaries = (
             doneStamp,
           ],
         ).changes;
+        const workerId = agyWorkerSessionId(summary.sessionId);
+        if (
+          workerId !== null &&
+          applySubagentStop(db, {
+            kind: "SubagentStop",
+            provider: "agy",
+            sessionId: workerId,
+            observedAt: doneStamp,
+          }) === "applied"
+        ) {
+          changed += 1;
+        }
       }
     }
 
+    return changed;
+  });
+
+/** Reconcile Antigravity Orchestrator worker slices without refreshing leases from polling time. */
+export const syncAgyWorkers = (db: Database, workers: readonly AgyOrchestratorWorker[], dataVersion: number): number =>
+  inWriteTransaction(db, () => {
+    const current = db.query("PRAGMA data_version").get() as { data_version: number };
+    if (current.data_version !== dataVersion) {
+      return 0;
+    }
+    let changed = 0;
+    for (const worker of workers) {
+      const parent = getRow(db, "agy", worker.parentSessionId);
+      const existing = getRow(db, "agy", worker.sessionId);
+      if (
+        parent === null ||
+        parent.parent_session_id !== null ||
+        (existing !== null && existing.parent_session_id !== worker.parentSessionId)
+      ) {
+        continue;
+      }
+      const turn = worker.turn;
+      if (turn === null) {
+        continue;
+      }
+      const parentSettleAt =
+        parent.status === "idle" || parent.status === "error"
+          ? parent.status_since !== null && parent.status_since > parent.updated_at
+            ? parent.status_since
+            : parent.updated_at
+          : null;
+      const parentSettledNewer = parentSettleAt !== null && parentSettleAt > turn.observedAt;
+      const effectiveStatus = parentSettledNewer ? "stopped" : turn.status;
+      const effectiveObservedAt = parentSettledNewer && parentSettleAt !== null ? parentSettleAt : turn.observedAt;
+
+      if (effectiveStatus === "stopped") {
+        if (
+          existing !== null &&
+          existing.updated_at <= effectiveObservedAt &&
+          applySubagentStop(db, {
+            kind: "SubagentStop",
+            provider: "agy",
+            sessionId: worker.sessionId,
+            observedAt: effectiveObservedAt,
+          }) === "applied"
+        ) {
+          changed += 1;
+        }
+        continue;
+      }
+
+      if (turn.startedAt < parent.opened_at) {
+        continue;
+      }
+      if (existing === null) {
+        const result = applySubagentStart(db, {
+          kind: "SubagentStart",
+          provider: "agy",
+          sessionId: worker.sessionId,
+          parentSessionId: worker.parentSessionId,
+          fallbackParentSessionId: null,
+          title: worker.title,
+          model: worker.model,
+          project: parent.project,
+          transcriptPath: worker.transcriptPath,
+          observedAt: turn.startedAt,
+        });
+        if (result !== "applied") {
+          continue;
+        }
+        changed += 1;
+      }
+
+      changed += db.run(
+        `UPDATE active_sessions
+            SET title = CASE WHEN ? IS NOT NULL THEN ? ELSE title END,
+                model = COALESCE(?, model),
+                transcript_path = ?
+          WHERE provider = 'agy' AND session_id = ?
+            AND ((? IS NOT NULL AND title IS NOT ?) OR (? IS NOT NULL AND model IS NOT ?) OR transcript_path IS NOT ?)`,
+        [
+          worker.title,
+          worker.title,
+          worker.model,
+          worker.transcriptPath,
+          worker.sessionId,
+          worker.title,
+          worker.title,
+          worker.model,
+          worker.model,
+          worker.transcriptPath,
+        ],
+      ).changes;
+
+      if (
+        existing === null ||
+        existing.updated_at <= turn.observedAt ||
+        (existing.status === "idle" && existing.updated_at === existing.opened_at) ||
+        (existing.status_since !== null && existing.status_since < turn.startedAt)
+      ) {
+        changed += db.run(
+          `UPDATE active_sessions
+              SET status = 'working',
+                  status_since = CASE
+                    WHEN status IS NOT 'working' OR status_since IS NULL OR status_since < ? THEN ?
+                    ELSE status_since
+                  END,
+                  updated_at = MAX(updated_at, ?)
+            WHERE provider = 'agy' AND session_id = ?
+              AND (status IS NOT 'working' OR status_since IS NULL OR status_since < ? OR updated_at < ?)`,
+          [turn.startedAt, turn.startedAt, turn.observedAt, worker.sessionId, turn.startedAt, turn.observedAt],
+        ).changes;
+      }
+    }
     return changed;
   });

@@ -28,6 +28,7 @@
 
 import { basename } from "node:path";
 import type { Provider, RegistryEvent } from "../protocol";
+import { agyWorkerSessionId, isAgyOrchestratorModel, isAgyWorkerModel } from "./agy-workers";
 
 /**
  * The only payload keys this decoder may read, as alias groups in priority
@@ -297,6 +298,30 @@ const decodeAgyHook = (record: Record<string, unknown>, now: string): RegistryEv
     }
   }
 
+  const workerModel = isAgyWorkerModel(model) ? model : null;
+  const primaryModel = workerModel !== null ? null : model;
+  const orchestratorModel = isAgyOrchestratorModel(primaryModel);
+  const workerId = agyWorkerSessionId(sessionId);
+  const workerObserved = (): Extract<RegistryEvent, { kind: "SubagentObserved" }>[] =>
+    workerModel !== null && workerId !== null
+      ? [
+          {
+            kind: "SubagentObserved",
+            provider: "agy",
+            sessionId: workerId,
+            parentSessionId: sessionId,
+            fallbackParentSessionId: null,
+            title: null,
+            project,
+            transcriptPath,
+            model: workerModel,
+            observedAt: now,
+          },
+        ]
+      : [];
+  const workerStopIfPresent = (): RegistryEvent[] =>
+    workerId !== null ? [statusEvent("SubagentStop", "agy", workerId, now)] : [];
+
   switch (hookName) {
     case "SessionStart":
       return [
@@ -308,7 +333,7 @@ const decodeAgyHook = (record: Record<string, unknown>, now: string): RegistryEv
           project,
           ghosttyTerminalId: null,
           transcriptPath,
-          model,
+          model: primaryModel,
           observedAt: now,
         },
       ];
@@ -321,23 +346,59 @@ const decodeAgyHook = (record: Record<string, unknown>, now: string): RegistryEv
           title: null,
           project,
           transcriptPath,
-          model,
+          model: primaryModel,
           observedAt: now,
         },
         statusEvent("Activity", "agy", sessionId, now),
+        ...(workerModel !== null && workerId !== null
+          ? [...workerObserved(), statusEvent("Activity", "agy", workerId, now)]
+          : orchestratorModel
+            ? workerStopIfPresent()
+            : []),
       ];
-    case "PreToolUse":
-      return agyToolNameFrom(record) === "ask_question"
-        ? [statusEvent("Attention", "agy", sessionId, now)]
-        : [statusEvent("Activity", "agy", sessionId, now)];
-    case "PostToolUse":
-      return [statusEvent("Activity", "agy", sessionId, now)];
+    case "PreToolUse": {
+      const toolName = agyToolNameFrom(record);
+      if (workerModel !== null && workerId !== null) {
+        if (toolName === "ask_question") {
+          return [
+            statusEvent("Activity", "agy", sessionId, now),
+            ...workerObserved(),
+            statusEvent("Attention", "agy", workerId, now),
+          ];
+        }
+        if (toolName === "enter_plan_mode") {
+          return [statusEvent("Activity", "agy", sessionId, now)];
+        }
+        return [
+          statusEvent("Activity", "agy", sessionId, now),
+          ...workerObserved(),
+          statusEvent("Activity", "agy", workerId, now),
+        ];
+      }
+      return [
+        toolName === "ask_question"
+          ? statusEvent("Attention", "agy", sessionId, now)
+          : statusEvent("Activity", "agy", sessionId, now),
+        ...(orchestratorModel ? workerStopIfPresent() : []),
+      ];
+    }
+    case "PostToolUse": {
+      const toolName = agyToolNameFrom(record);
+      if (workerModel !== null && workerId !== null) {
+        return toolName === "enter_plan_mode"
+          ? [statusEvent("Activity", "agy", sessionId, now), statusEvent("SubagentStop", "agy", workerId, now)]
+          : [statusEvent("Activity", "agy", sessionId, now), statusEvent("Activity", "agy", workerId, now)];
+      }
+      return [statusEvent("Activity", "agy", sessionId, now), ...(orchestratorModel ? workerStopIfPresent() : [])];
+    }
     case "Stop": {
       const reason = firstAllowlistedString(record, ["terminationReason", "termination_reason"]);
+      const stopWorker = workerModel !== null || orchestratorModel ? workerStopIfPresent() : [];
       if (reason === "ERROR") {
         return [
           statusEvent("BackgroundWorkCleared", "agy", sessionId, now),
           statusEvent("StopFailure", "agy", sessionId, now),
+          ...stopWorker,
         ];
       }
       if (firstAllowlistedBoolean(record, ["fullyIdle", "fully_idle"]) === false) {
@@ -346,7 +407,11 @@ const decodeAgyHook = (record: Record<string, unknown>, now: string): RegistryEv
           statusEvent("BackgroundWorkStarted", "agy", sessionId, now),
         ];
       }
-      return [statusEvent("BackgroundWorkCleared", "agy", sessionId, now), statusEvent("Stop", "agy", sessionId, now)];
+      return [
+        statusEvent("BackgroundWorkCleared", "agy", sessionId, now),
+        statusEvent("Stop", "agy", sessionId, now),
+        ...stopWorker,
+      ];
     }
     default:
       return [];
