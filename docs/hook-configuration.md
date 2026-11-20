@@ -1100,9 +1100,10 @@ and exit code `0`.
 - The daemon resolves auto-generated titles and summary state per pass from the
   session's product-specific WAL SQLite database
   `<appDataDir>/conversation_summaries.db` (`antigravity-cli`, `antigravity`,
-  `antigravity-ide`; read-only, no stat cache) and classifies `PLANNER_RESPONSE`
-  `tool_calls` from `transcript.jsonl` into bounded `Plan`, `File`, `Command`,
-  `Search`, `Request`, or `Tool` categories.
+  `antigravity-ide`; read-only, no stat cache) and formats `PLANNER_RESPONSE`
+  `tool_calls` from `transcript.jsonl` into bounded 64-char `toolSummary`-first
+  previews (`<tool> <dir>/<file>`, search/URL/subagent targets, or `Plan`) without
+  retaining file bodies, prompts, URL queries, or leading env assignments.
 - Antigravity CLI exposes no `SessionEnd` hook, so `agy` shares ZCode's 1-hour
   stale-session lease (while preserving unviewed finished results).
 

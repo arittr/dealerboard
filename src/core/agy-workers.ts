@@ -15,13 +15,23 @@ export const AGY_WORKER_SESSION_SUFFIX = ":worker";
 export const AGY_WORKER_FALLBACK_TITLE = "Flash worker";
 
 const MAX_STRING_CODE_POINTS = 256;
+const MAX_ACTIVITY_LINE_CODE_POINTS = 64;
 const MAX_PLAN_HEADING_SLICE = 512;
+const MAX_ARG_PREVIEW_SLICE = 512;
 const READ_BUDGET = 4 * 1024 * 1024;
 const MAX_LINE_BYTES = 1024 * 1024;
 
-const AGY_FILE_KEYS = ["Path", "TargetFile", "AbsolutePath", "file_path", "path"] as const;
+const AGY_FILE_KEYS = [
+  "Path",
+  "TargetFile",
+  "AbsolutePath",
+  "file_path",
+  "path",
+  "DirectoryPath",
+  "SearchPath",
+] as const;
 const AGY_COMMAND_KEYS = ["CommandLine", "command", "cmd"] as const;
-const AGY_SEARCH_KEYS = ["Query", "SearchPath", "Pattern", "query", "pattern"] as const;
+const AGY_SEARCH_KEYS = ["Query", "Pattern", "query", "pattern"] as const;
 const AGY_URL_KEYS = ["Url", "url"] as const;
 
 export type AgyOrchestratorWorker = {
@@ -98,19 +108,112 @@ export const agyParentFromWorkerSessionId = (sessionId: string): string | null =
     ? sessionId.slice(0, -AGY_WORKER_SESSION_SUFFIX.length)
     : null;
 
-const hasNonEmptyArg = (args: Record<string, unknown>, keys: readonly string[]): boolean => {
+const formatActivityPreview = (value: string): string | null => {
+  const cleaned = value.replace(/\s+/gu, " ").trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const points = Array.from(cleaned);
+  return points.length > MAX_ACTIVITY_LINE_CODE_POINTS
+    ? `${points.slice(0, MAX_ACTIVITY_LINE_CODE_POINTS - 1).join("")}…`
+    : cleaned;
+};
+
+const unquoteAgyArg = (value: unknown): string | null => {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  let text = value.slice(0, MAX_ARG_PREVIEW_SLICE).trim();
+  if (text.length === 0 || text === "null" || text === '""') {
+    return null;
+  }
+  if (text.startsWith('"')) {
+    text = text.slice(1);
+    if (text.endsWith('"')) {
+      text = text.slice(0, -1);
+    }
+    text = text
+      .replace(/\\r\\n|\\n|\\r/gu, "\n")
+      .replace(/\\t/gu, " ")
+      .replace(/\\"/gu, '"')
+      .replace(/\\\\/gu, "\\");
+  }
+  const trimmed = text.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
+const firstUnquotedArg = (args: Record<string, unknown>, keys: readonly string[]): string | null => {
   for (const key of keys) {
-    const value = args[key];
-    if (typeof value === "string" && value.length > 0 && value !== "null" && value !== '""') {
-      return true;
+    const value = unquoteAgyArg(args[key]);
+    if (value !== null) {
+      return value;
     }
   }
-  return false;
+  return null;
+};
+
+const shortPathPreview = (rawPath: string): string | null => {
+  const segments = rawPath
+    .replace(/\\/gu, "/")
+    .replace(/\/+$/u, "")
+    .split("/")
+    .filter((part) => part.length > 0);
+  if (segments.length === 0) {
+    return null;
+  }
+  if (segments.length === 1) {
+    return segments[0] ?? null;
+  }
+  return `${segments[segments.length - 2]}/${segments[segments.length - 1]}`;
+};
+
+const cleanUrlPreview = (rawUrl: string): string | null => {
+  const withoutQuery = (rawUrl.split(/[?#]/u)[0] ?? "")
+    .replace(/^https?:\/\//iu, "")
+    .replace(/\/+$/u, "")
+    .trim();
+  return withoutQuery.length > 0 ? withoutQuery : null;
+};
+
+const LEADING_ENV_CMD_RE = /^env(?:\s+(?:-i|-0|-u\s+[A-Za-z_][A-Za-z0-9_]*|--unset=[A-Za-z_][A-Za-z0-9_]*))*(?:\s+|$)/u;
+const LEADING_ENV_VAR_RE = /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s]*)(?:\s+|$)/u;
+
+const stripLeadingEnvFromCommand = (rawCommand: string): string | null => {
+  const firstLine = rawCommand
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (firstLine === undefined) {
+    return null;
+  }
+  let remainder = firstLine;
+  while (remainder.length > 0) {
+    const nextAfterEnv = remainder.replace(LEADING_ENV_CMD_RE, "");
+    if (nextAfterEnv !== remainder) {
+      remainder = nextAfterEnv.trimStart();
+      continue;
+    }
+    const nextAfterVar = remainder.replace(LEADING_ENV_VAR_RE, "");
+    if (nextAfterVar !== remainder) {
+      remainder = nextAfterVar.trimStart();
+      continue;
+    }
+    break;
+  }
+  const cleaned = remainder.trim();
+  return cleaned.length > 0 ? cleaned : null;
 };
 
 export const agyActivityFromToolCall = (call: Record<string, unknown>): string | null => {
-  const name = call["name"];
-  if (typeof name !== "string" || name.length === 0) {
+  const rawName = call["name"];
+  if (typeof rawName !== "string") {
+    return null;
+  }
+  const name = rawName.trim();
+  if (name.length === 0) {
     return null;
   }
   if (name === "exit_plan_mode" || name === "enter_plan_mode") {
@@ -118,12 +221,50 @@ export const agyActivityFromToolCall = (call: Record<string, unknown>): string |
   }
   const args = isRecord(call["args"]) ? call["args"] : null;
   if (args !== null) {
-    if (hasNonEmptyArg(args, AGY_FILE_KEYS)) return "File";
-    if (hasNonEmptyArg(args, AGY_COMMAND_KEYS)) return "Command";
-    if (hasNonEmptyArg(args, AGY_SEARCH_KEYS)) return "Search";
-    if (hasNonEmptyArg(args, AGY_URL_KEYS)) return "Request";
+    const summary = firstUnquotedArg(args, ["toolSummary", "tool_summary"]);
+    if (summary !== null) {
+      return formatActivityPreview(summary);
+    }
+    if (name === "invoke_subagent") {
+      const target = firstUnquotedArg(args, ["Role", "TypeName"]);
+      return formatActivityPreview(target !== null ? `subagent ${target}` : name);
+    }
+    if (name === "swarm") {
+      const action = firstUnquotedArg(args, ["action"]);
+      const member = firstUnquotedArg(args, ["name"]);
+      return formatActivityPreview(["swarm", action, member].filter((part): part is string => part !== null).join(" "));
+    }
+    if (name === "manage_task" || name === "manage_subagents") {
+      const action = firstUnquotedArg(args, ["Action", "action"]);
+      return formatActivityPreview(action !== null ? `${name} ${action}` : name);
+    }
+    if (name === "schedule") {
+      const secs = firstUnquotedArg(args, ["DurationSeconds"]);
+      const cron = firstUnquotedArg(args, ["CronExpression"]);
+      const detail = secs !== null ? `${secs}s` : cron;
+      return formatActivityPreview(detail !== null ? `schedule ${detail}` : name);
+    }
+    const query = firstUnquotedArg(args, AGY_SEARCH_KEYS);
+    if (query !== null) {
+      return formatActivityPreview(`${name} ${query}`);
+    }
+    const path = firstUnquotedArg(args, AGY_FILE_KEYS);
+    if (path !== null) {
+      const short = shortPathPreview(path);
+      return formatActivityPreview(short !== null ? `${name} ${short}` : name);
+    }
+    const url = firstUnquotedArg(args, AGY_URL_KEYS);
+    if (url !== null) {
+      const clean = cleanUrlPreview(url);
+      return formatActivityPreview(clean !== null ? `${name} ${clean}` : name);
+    }
+    const cmd = firstUnquotedArg(args, AGY_COMMAND_KEYS);
+    if (cmd !== null) {
+      const cleanCmd = stripLeadingEnvFromCommand(cmd);
+      return formatActivityPreview(cleanCmd !== null ? `${name} ${cleanCmd}` : name);
+    }
   }
-  return "Tool";
+  return formatActivityPreview(name);
 };
 
 const lastActivityFromCalls = (calls: readonly unknown[], excludePlanHandback = false): string | null => {

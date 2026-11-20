@@ -1453,7 +1453,7 @@ describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl 
     }
   });
 
-  test("classifies transcript.jsonl PLANNER_RESPONSE tool_calls into bounded categories without leaking arguments", async () => {
+  test("formats transcript.jsonl PLANNER_RESPONSE tool_calls as Option B bounded previews without leaking bodies or secrets", async () => {
     const plannerStep = (name: string, args: Record<string, string>) =>
       `${JSON.stringify({
         step_index: 1,
@@ -1461,17 +1461,112 @@ describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl 
         tool_calls: [{ id: "tc-1", name, args }],
       })}\n`;
 
-    const cases: ReadonlyArray<[string, Record<string, string>, string]> = [
-      ["read_file", { Path: '"/secret/file.ts"' }, "File"],
-      ["run_command", { CommandLine: '"rm -rf /"', WaitMsBeforeAsync: "5000" }, "Command"],
-      ["search_web", { query: '"antigravity"', domain: "null" }, "Search"],
-      ["fetch", { Url: '"https://example.com"' }, "Request"],
-      ["invoke_subagent", { TypeName: '"self"' }, "Tool"],
+    const overlongSummary = `"${"A".repeat(70)}"`;
+    const cases: ReadonlyArray<{
+      name: string;
+      args: Record<string, string>;
+      expected: string;
+      forbidden?: readonly string[];
+    }> = [
+      {
+        name: "run_command",
+        args: { CommandLine: '"SECRET_KEY=xyz rm -rf /"', toolSummary: '"Run AGY Docker E2E tests"' },
+        expected: "Run AGY Docker E2E tests",
+        forbidden: ["SECRET_KEY", "rm -rf"],
+      },
+      {
+        name: "run_command",
+        args: {
+          CommandLine: '"env -u OPENAI_API_KEY FOO=secret_val uv run pytest tests/test_agy.py -q\\necho second-line"',
+          WaitMsBeforeAsync: "5000",
+        },
+        expected: "run_command uv run pytest tests/test_agy.py -q",
+        forbidden: ["OPENAI_API_KEY", "FOO=secret_val", "secret_val", "second-line"],
+      },
+      {
+        name: "run_command",
+        args: { CommandLine: '"API_TOKEN=super_secret"' },
+        expected: "run_command",
+        forbidden: ["super_secret"],
+      },
+      {
+        name: "edit_file",
+        args: {
+          Path: '"/Users/drewritter/prime-rad/testbench/tests/test_harness_agy.py"',
+          Target: '"SECRET_TARGET"',
+          Replacement: '"SECRET_REPLACEMENT"',
+        },
+        expected: "edit_file tests/test_harness_agy.py",
+        forbidden: ["SECRET_TARGET", "SECRET_REPLACEMENT"],
+      },
+      {
+        name: "read_file",
+        args: { Path: '"/README.md"' },
+        expected: "read_file README.md",
+      },
+      {
+        name: "search_web",
+        args: { query: '"antigravity cli vertex ai"', domain: "null" },
+        expected: "search_web antigravity cli vertex ai",
+      },
+      {
+        name: "grep_search",
+        args: { Query: '"syncAgyWorkers"', SearchPath: '"/Users/test/repo/src/core"' },
+        expected: "grep_search syncAgyWorkers",
+      },
+      {
+        name: "fetch",
+        args: { Url: '"https://example.com/api/v1/items?token=secret123#section"' },
+        expected: "fetch example.com/api/v1/items",
+        forbidden: ["token=secret123", "#section"],
+      },
+      {
+        name: "invoke_subagent",
+        args: { TypeName: '"research"', Role: '"Slice 1 Spec Builder Reviewer"', Prompt: '"SECRET_PROMPT"' },
+        expected: "subagent Slice 1 Spec Builder Reviewer",
+        forbidden: ["SECRET_PROMPT"],
+      },
+      {
+        name: "invoke_subagent",
+        args: { TypeName: '"self"', Prompt: '"SECRET_PROMPT"' },
+        expected: "subagent self",
+        forbidden: ["SECRET_PROMPT"],
+      },
+      {
+        name: "swarm",
+        args: { action: '"add"', name: '"reviewer"', brief: '"SECRET_BRIEF"' },
+        expected: "swarm add reviewer",
+        forbidden: ["SECRET_BRIEF"],
+      },
+      {
+        name: "manage_task",
+        args: { Action: '"status"', TaskId: '"conv/task-1"', Input: '"SECRET_INPUT"' },
+        expected: "manage_task status",
+        forbidden: ["SECRET_INPUT"],
+      },
+      {
+        name: "schedule",
+        args: { DurationSeconds: "45", Prompt: '"SECRET_TIMER_PROMPT"' },
+        expected: "schedule 45s",
+        forbidden: ["SECRET_TIMER_PROMPT"],
+      },
+      {
+        name: "mcp_paseo_create_agent",
+        args: { toolSummary: overlongSummary, initialPrompt: '"SECRET_INITIAL_PROMPT"' },
+        expected: `${"A".repeat(63)}…`,
+        forbidden: ["SECRET_INITIAL_PROMPT"],
+      },
+      {
+        name: "exit_plan_mode",
+        args: { plan: '"# Big Plan\\n\\nSECRET_PLAN"' },
+        expected: "Plan",
+        forbidden: ["SECRET_PLAN"],
+      },
     ];
 
-    for (const [toolName, args, expectedCategory] of cases) {
-      const path = `/brain/${toolName}/transcript.jsonl`;
-      const tail = plannerStep(toolName, args);
+    for (const [index, entry] of cases.entries()) {
+      const path = `/brain/${entry.name}-${index}/transcript.jsonl`;
+      const tail = plannerStep(entry.name, entry.args);
       const { resolver } = makeResolver({
         stats: { [path]: { mtimeMs: 100, size: tail.length } },
         tails: { [path]: tail },
@@ -1479,7 +1574,7 @@ describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl 
       const result = await resolver.resolve([
         {
           provider: "agy",
-          sessionId: `conv-${toolName}`,
+          sessionId: `conv-${entry.name}-${index}`,
           isSubagent: false,
           title: null,
           model: null,
@@ -1488,8 +1583,17 @@ describe("agy session facts (WAL conversation_summaries.db and transcript.jsonl 
         },
       ]);
       expect(result.activities).toEqual([
-        { provider: "agy", sessionId: `conv-${toolName}`, activityLine: expectedCategory },
+        { provider: "agy", sessionId: `conv-${entry.name}-${index}`, activityLine: entry.expected },
       ]);
+      const activityLine = result.activities[0]?.activityLine ?? "";
+      expect(Array.from(activityLine).length).toBeLessThanOrEqual(64);
+      if (entry.name === "mcp_paseo_create_agent") {
+        expect(Array.from(activityLine).length).toBe(64);
+        expect(activityLine.endsWith("…")).toBe(true);
+      }
+      for (const secret of entry.forbidden ?? []) {
+        expect(JSON.stringify(result)).not.toContain(secret);
+      }
     }
   });
 

@@ -120,7 +120,10 @@ describe("Antigravity orchestrator worker parity", () => {
         },
       ]) +
         plannerLine(2, 2, "gemini-flash-worker-agy", [
-          { name: "run_command", args: { CommandLine: "uv run pytest -q" } },
+          {
+            name: "run_command",
+            args: { CommandLine: "uv run pytest -q", toolSummary: "Run testbench offline suite" },
+          },
         ]),
     );
 
@@ -281,7 +284,7 @@ describe("Antigravity orchestrator worker parity", () => {
       status: "working",
       status_since: at(2),
       updated_at: at(2),
-      activity_line: "Command",
+      activity_line: "Run testbench offline suite",
       transcript_path: transcriptPath,
     });
   });
@@ -299,7 +302,9 @@ describe("Antigravity orchestrator worker parity", () => {
       ]) + plannerLine(2, 2, "gemini-flash-worker-agy", [{ name: "edit_file", args: { Path: "/a.py" } }]),
     );
     await runPass(10);
+    await runPass(11);
     expect(workerRow()?.title).toBe("Execution Plan: Slice 1 — Multi-Harness Runner");
+    expect(workerRow()?.activity_line).toBe("edit_file a.py");
 
     // Next handoff without a markdown heading falls back to AGY_WORKER_FALLBACK_TITLE.
     appendFileSync(

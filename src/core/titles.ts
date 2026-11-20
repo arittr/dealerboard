@@ -502,9 +502,10 @@ const kimiActivityFromTail = (tail: string): string | null =>
 
 /**
  * The last tool call in an Antigravity `transcript.jsonl` tail: `PLANNER_RESPONSE`
- * records carry `tool_calls` arrays whose `args` record JSON-serialized values
- * keyed by parameter name. Only a fixed semantic category crosses the wire;
- * argument contents stay local.
+ * records carry `tool_calls` arrays whose `args` record JSON-serialized or raw
+ * values keyed by parameter name. Formats bounded 64-code-point Option B previews
+ * (`toolSummary`, `<tool> <dir>/<file>`, search/URL/subagent targets, `Plan`)
+ * without retaining bodies, prompts, URL queries, or inline env assignments.
  */
 export const agyActivityFromTail = (tail: string, role: "primary" | "worker" = "primary"): string | null => {
   const lines = tail.split("\n");
