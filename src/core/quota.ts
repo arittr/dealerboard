@@ -27,9 +27,9 @@
  * numbers in the published snapshot.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   type ProviderQuota,
   parseQuotaSnapshot,
@@ -176,10 +176,78 @@ export const CODEXBAR_PROVIDER_ARGS: Record<QuotaProviderKey, string> = {
   agy: "antigravity",
 };
 
+const parseSemver = (version: string): readonly [number, number, number] | null => {
+  const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/u.exec(version);
+  if (match === null) return null;
+  return [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)];
+};
+
+const compareVersionsDesc = (a: string, b: string): number => {
+  const parsedA = parseSemver(a);
+  const parsedB = parseSemver(b);
+  if (parsedA !== null && parsedB !== null) {
+    for (let i = 0; i < 3; i += 1) {
+      const diff = (parsedB[i] ?? 0) - (parsedA[i] ?? 0);
+      if (diff !== 0) return diff;
+    }
+  } else if (parsedA !== null) {
+    return -1;
+  } else if (parsedB !== null) {
+    return 1;
+  }
+  return b.localeCompare(a);
+};
+
+const readNvmAliasTarget = (aliasDir: string): string | null => {
+  const root = resolve(aliasDir);
+  const visited = new Set<string>();
+  let current = "default";
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (visited.has(current) || isAbsolute(current) || current.includes("\0")) return null;
+    visited.add(current);
+    const candidate = resolve(root, current);
+    const rel = relative(root, candidate);
+    if (rel.length === 0 || rel.startsWith("..") || isAbsolute(rel)) return null;
+    let raw: string;
+    try {
+      raw = readFileSync(candidate, "utf8");
+    } catch {
+      return depth === 0 ? null : current;
+    }
+    const next = raw.trim();
+    if (next.length === 0) return null;
+    current = next;
+  }
+  return null;
+};
+
+const resolveNvmNodeBin = (home: string): string | null => {
+  const nvmRoot = join(home, ".nvm");
+  const versionsDir = join(nvmRoot, "versions", "node");
+  let entries: string[];
+  try {
+    entries = readdirSync(versionsDir);
+  } catch {
+    return null;
+  }
+  const installed = entries.filter((entry) => existsSync(join(versionsDir, entry, "bin"))).sort(compareVersionsDesc);
+  const latest = installed[0];
+  if (latest === undefined) return null;
+  const aliasTarget = readNvmAliasTarget(join(nvmRoot, "alias"));
+  if (aliasTarget === null || aliasTarget === "node" || aliasTarget === "stable" || aliasTarget === "*") {
+    return join(versionsDir, latest, "bin");
+  }
+  const prefix = aliasTarget.startsWith("v") ? aliasTarget : `v${aliasTarget}`;
+  const matched = installed.find((version) => version === prefix || version.startsWith(`${prefix}.`));
+  return join(versionsDir, matched ?? latest, "bin");
+};
+
 /**
- * Prepend common user/Homebrew binary directories (`~/.local/bin`,
- * `/opt/homebrew/bin`, `/usr/local/bin`) without duplicating existing entries so
- * CodexBar's Antigravity CLI probe can locate `agy` under `launchd`'s minimal PATH.
+ * Prepend common user/Homebrew binary directories (`~/.local/bin`, `~/.bun/bin`,
+ * the active `~/.nvm` Node `bin` when installed, `/opt/homebrew/bin`,
+ * `/usr/local/bin`) without duplicating existing entries so CodexBar's CLI
+ * probes (e.g. `agy`, `bl` with `#!/usr/bin/env node`) resolve under `launchd`'s
+ * minimal PATH.
  */
 export const buildQuotaExecPath = (
   home: string = homedir(),
@@ -187,7 +255,14 @@ export const buildQuotaExecPath = (
 ): string => {
   const base =
     currentPath && currentPath.length > 0 ? currentPath.split(":") : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-  const prepended = [join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  const nvmNodeBin = resolveNvmNodeBin(home);
+  const prepended = [
+    join(home, ".local", "bin"),
+    join(home, ".bun", "bin"),
+    ...(nvmNodeBin === null ? [] : [nvmNodeBin]),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+  ];
   const seen = new Set<string>();
   const ordered: string[] = [];
   for (const entry of [...prepended, ...base]) {

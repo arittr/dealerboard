@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reduceQuotaRead, STALE_QUOTA_AGE_MS } from "../app/src/quota";
@@ -1540,13 +1540,60 @@ describe("createQuotaCollector", () => {
     ]);
   });
 
-  test("buildQuotaExecPath prepends ~/.local/bin, /opt/homebrew/bin, and /usr/local/bin without duplicating entries", () => {
-    expect(buildQuotaExecPath("/Users/test", "/usr/bin:/bin:/opt/homebrew/bin")).toBe(
-      "/Users/test/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+  test("buildQuotaExecPath prepends ~/.local/bin, ~/.bun/bin, /opt/homebrew/bin, and /usr/local/bin without duplicating entries", () => {
+    expect(buildQuotaExecPath("/Users/test", "/usr/bin:/bin:/opt/homebrew/bin:/Users/test/.bun/bin")).toBe(
+      "/Users/test/.local/bin:/Users/test/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
     );
     expect(buildQuotaExecPath("/Users/test", "")).toBe(
-      "/Users/test/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      "/Users/test/.local/bin:/Users/test/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
     );
+  });
+
+  test("buildQuotaExecPath resolves ~/.nvm default alias (including chained and prefix aliases) when installed", () => {
+    const fakeHome = join(tempDir, "nvm-home");
+    mkdirSync(join(fakeHome, ".nvm", "versions", "node", "v22.9.0", "bin"), { recursive: true });
+    mkdirSync(join(fakeHome, ".nvm", "versions", "node", "v24.2.0", "bin"), { recursive: true });
+    mkdirSync(join(fakeHome, ".nvm", "versions", "node", "v24.14.0", "bin"), { recursive: true });
+    mkdirSync(join(fakeHome, ".nvm", "alias", "lts"), { recursive: true });
+    writeFileSync(join(fakeHome, ".nvm", "alias", "default"), "v22.9.0\n");
+
+    const v22Bin = join(fakeHome, ".nvm", "versions", "node", "v22.9.0", "bin");
+    expect(buildQuotaExecPath(fakeHome, "/usr/bin:/bin")).toBe(
+      `${join(fakeHome, ".local", "bin")}:${join(fakeHome, ".bun", "bin")}:${v22Bin}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    );
+
+    // Chained alias: default -> lts/* -> lts/krypton -> v24.14.0
+    writeFileSync(join(fakeHome, ".nvm", "alias", "default"), "lts/*\n");
+    writeFileSync(join(fakeHome, ".nvm", "alias", "lts", "*"), "lts/krypton\n");
+    writeFileSync(join(fakeHome, ".nvm", "alias", "lts", "krypton"), "v24.14.0\n");
+    const v24LatestBin = join(fakeHome, ".nvm", "versions", "node", "v24.14.0", "bin");
+    expect(buildQuotaExecPath(fakeHome, `/usr/bin:${v24LatestBin}:/bin`)).toBe(
+      `${join(fakeHome, ".local", "bin")}:${join(fakeHome, ".bun", "bin")}:${v24LatestBin}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    );
+
+    // Major-version prefix alias selects highest matching semver (v24.14.0 > v24.2.0)
+    writeFileSync(join(fakeHome, ".nvm", "alias", "default"), "24\n");
+    expect(buildQuotaExecPath(fakeHome, "/usr/bin:/bin")).toContain(`:${v24LatestBin}:`);
+  });
+
+  test("buildQuotaExecPath falls back to highest installed nvm semver when default alias is missing, broken, or cyclic", () => {
+    const fakeHome = join(tempDir, "nvm-fallback-home");
+    mkdirSync(join(fakeHome, ".nvm", "versions", "node", "v9.0.0", "bin"), { recursive: true });
+    mkdirSync(join(fakeHome, ".nvm", "versions", "node", "v24.2.0", "bin"), { recursive: true });
+    mkdirSync(join(fakeHome, ".nvm", "versions", "node", "v24.14.0", "bin"), { recursive: true });
+    const v24LatestBin = join(fakeHome, ".nvm", "versions", "node", "v24.14.0", "bin");
+
+    // No alias/default file
+    expect(buildQuotaExecPath(fakeHome, "/usr/bin:/bin")).toContain(`:${v24LatestBin}:`);
+
+    // Cyclic alias and path-traversal alias both fall back cleanly without throwing
+    mkdirSync(join(fakeHome, ".nvm", "alias"), { recursive: true });
+    writeFileSync(join(fakeHome, ".nvm", "alias", "default"), "loop\n");
+    writeFileSync(join(fakeHome, ".nvm", "alias", "loop"), "default\n");
+    expect(buildQuotaExecPath(fakeHome, "/usr/bin:/bin")).toContain(`:${v24LatestBin}:`);
+
+    writeFileSync(join(fakeHome, ".nvm", "alias", "default"), "../outside\n");
+    expect(buildQuotaExecPath(fakeHome, "/usr/bin:/bin")).toContain(`:${v24LatestBin}:`);
   });
 
   test("each successful cswap read restamps the grouped entry; the history ring does not grow", async () => {
